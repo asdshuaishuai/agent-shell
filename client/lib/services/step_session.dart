@@ -36,6 +36,8 @@ class StepSession implements AgentSession {
   bool _socketClosed = false;
   bool _connectedEmitted = false;
   bool _turnHadContent = false;
+  int _lastUsedTokens = 0;
+  int? _lastContextWindow;
   String _lastError = '';
   int _nextId = 0;
 
@@ -316,6 +318,17 @@ class StepSession implements AgentSession {
 
   void _onMessage(Map<String, dynamic> message) {
     final type = message['type'];
+    if (type == 'custom' && message['customType'] == 'step.usage_provenance') {
+      final data = _record(message['data']);
+      final window = (data['contextWindow'] as num?)?.toInt();
+      if (window != null && window > 0) {
+        _lastContextWindow = window;
+        if (_lastUsedTokens > 0) {
+          _events.add(AcpUsage(used: _lastUsedTokens, size: window));
+        }
+      }
+      return;
+    }
     if (type == 'system') {
       final sessionId = message['session_id']?.toString();
       if (sessionId != null && sessionId.isNotEmpty) _sessionId = sessionId;
@@ -335,6 +348,29 @@ class StepSession implements AgentSession {
       } else if (content is List) {
         for (final block in content) {
           _onContentBlock(_record(block));
+        }
+      }
+      final usage = _record(body['usage']);
+      if (usage.isNotEmpty) {
+        final input = (usage['input'] as num?)?.toInt() ?? 0;
+        final output = (usage['output'] as num?)?.toInt() ?? 0;
+        final total = (usage['totalTokens'] as num?)?.toInt() ?? input + output;
+        if (total > 0) {
+          _lastUsedTokens = total;
+          final window = _lastContextWindow;
+          if (window != null && window > 0) {
+            _events.add(AcpUsage(used: total, size: window));
+          }
+          _events.add(
+            AcpTurnUsage(
+              inputTokens: input,
+              outputTokens: output,
+              totalTokens: total,
+              cachedReadTokens: (usage['cacheRead'] as num?)?.toInt(),
+              cachedWriteTokens: (usage['cacheWrite'] as num?)?.toInt(),
+              thoughtTokens: (usage['reasoning'] as num?)?.toInt(),
+            ),
+          );
         }
       }
       return;
