@@ -1,0 +1,17 @@
+{
+  "id": "agent-shell-remote",
+  "name": "Agent Shell Remote",
+  "description": "Exposes StepCode's Step Agent SDK over WebSocket, with cross-workspace discovery and a shared host pool.",
+  "version": "0.3.0",
+  "mcpServers": {
+    "agent-shell-remote": {
+      "command": "bun",
+      "args": [
+        "/ABSOLUTE/PATH/TO/agent-shell/plugins/stepcode/mcp-server.mjs"
+      ]
+    }
+  },
+  "skills": [
+    "skills"
+  ]
+}

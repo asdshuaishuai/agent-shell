@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "agent-shell-bridge",
+  "displayName": "Agent Shell Bridge",
+  "version": "1.0.0",
+  "description": "让 Agent Shell（手机、平板、桌面）连接这台电脑上的编码 Agent，选择工作区并恢复历史任务。",
+  "author": "Agent Shell",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "看看 Agent Shell 桥接的状态",
+    "列出可用的工作区和任务"
+  ],
+  "apps": [],
+  "mcpServers": ["agent-shell.mcp.json"],
+  "skills": ["skills/agent-shell-bridge/SKILL.md"]
+}

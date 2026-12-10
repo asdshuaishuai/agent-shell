@@ -1,0 +1,16 @@
+{
+  "name": "agent-shell-local",
+  "owner": {
+    "name": "Agent Shell"
+  },
+  "description": "Local Agent Shell plugins for ZCode.",
+  "plugins": [
+    {
+      "name": "agent-shell-zcode",
+      "displayName": "Agent Shell ZCode",
+      "source": "./plugins/agent-shell-zcode",
+      "description": "Expose ZCode's app-server as ACP over WebSocket for Agent Shell.",
+      "category": "Developer Tools"
+    }
+  ]
+}

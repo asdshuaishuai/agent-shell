@@ -1,0 +1,9 @@
+{
+  "name": "agent-shell-zcode",
+  "version": "0.1.0",
+  "description": "Expose ZCode's app-server as ACP over WebSocket so Agent Shell can drive this workspace from iPhone, iPad or another machine.",
+  "author": {
+    "name": "Agent Shell"
+  },
+  "keywords": ["agent-shell", "acp", "remote", "zcode"]
+}

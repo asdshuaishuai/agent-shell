@@ -1,0 +1,7 @@
+{
+  "name": "agent-shell-claude",
+  "version": "1.0.0",
+  "description": "Expose Claude Code as ACP on the shared Agent Shell bridge so Agent Shell can select a workspace or task and resume it.",
+  "author": { "name": "Agent Shell" },
+  "keywords": ["agent-shell", "acp", "claude-code", "remote"]
+}

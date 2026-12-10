@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "agent-shell-bridge": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["./mcp-server.mjs"],
+      "description": "启动 Agent Shell 桥接，并报告状态与工作区",
+      "timeout": 30000
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "agent-shell-plugins",
+  "owner": { "name": "Agent Shell" },
+  "description": "Local Agent Shell bridges for ZCode, Claude Code and Codex.",
+  "plugins": [
+    {
+      "name": "agent-shell-zcode",
+      "displayName": "Agent Shell ZCode",
+      "source": "./plugins/agent-shell-zcode",
+      "description": "Expose ZCode's app-server as ACP on the shared Agent Shell bridge.",
+      "category": "Developer Tools"
+    },
+    {
+      "name": "agent-shell-claude",
+      "displayName": "Agent Shell Claude Code",
+      "source": "./plugins/agent-shell-claude",
+      "description": "Expose Claude Code as ACP on the shared Agent Shell bridge.",
+      "category": "Developer Tools"
+    },
+    {
+      "name": "agent-shell-codex",
+      "displayName": "Agent Shell Codex",
+      "source": "./plugins/agent-shell-codex",
+      "description": "Expose Codex as ACP on the shared Agent Shell bridge.",
+      "category": "Developer Tools"
+    }
+  ]
+}

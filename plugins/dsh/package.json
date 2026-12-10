@@ -1,0 +1,25 @@
+{
+  "name": "dsh-agent-shell-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DeepSeek Harness plugin that serves dsh through the shared Agent Shell bridge, with workspace and task selection.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "adapter.mjs",
+    "cordis.patch.yml",
+    "install.mjs",
+    "README.md",
+    "package.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,507 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../l10n/app_strings.dart';
+import '../models/mini_app.dart';
+import 'acp_session.dart';
+
+/// Client for StepCode's `step --sdk-stdio` protocol, exposed by the
+/// `agent-shell-remote` StepCode extension.
+///
+/// Frames are JSON objects:
+/// `{protocol, version, kind: request|response|event, id, method, payload}`.
+class StepSession implements AgentSession {
+  StepSession._(this._socket);
+
+  static const _protocolName = 'step-agent-sdk';
+  static const _protocolVersion = 1;
+  static const _timeout = Duration(seconds: 20);
+
+  /// The SDK host binds MCP servers before it reads stdin; a slow or broken
+  /// MCP server can delay the initialize response by 30s or more.
+  static const _connectTimeout = Duration(seconds: 75);
+
+  final WebSocket _socket;
+  final StreamController<AcpEvent> _events =
+      StreamController<AcpEvent>.broadcast();
+  final Map<String, Completer<Map<String, dynamic>>> _pending = {};
+  final Map<String, String> _toolTitles = {};
+  StreamSubscription<dynamic>? _subscription;
+
+  String? _sessionId;
+  String? _queryId;
+  bool _initialized = false;
+  bool _disposed = false;
+  bool _socketClosed = false;
+  bool _connectedEmitted = false;
+  bool _turnHadContent = false;
+  String _lastError = '';
+  int _nextId = 0;
+
+  @override
+  Stream<AcpEvent> get events => _events.stream;
+
+  @override
+  String? get sessionId => _sessionId;
+
+  @override
+  bool get isConnected => _initialized && !_disposed;
+
+  @override
+  String get diagnostic => _lastError;
+
+  static Future<StepSession> connect(MiniApp app, {String? target}) async {
+    final spec = app.acp;
+    if (spec == null || spec.transport != AcpTransportKind.step) {
+      throw AcpException(AppStrings.current.t('acp.errorMissingConfig'));
+    }
+    final socket = await WebSocket.connect(target ?? spec.target)
+        .timeout(_timeout);
+    final session = StepSession._(socket);
+    try {
+      await session._initialize();
+      return session;
+    } on Object {
+      await session.dispose();
+      rethrow;
+    }
+  }
+
+  Future<void> _initialize() async {
+    _subscription = _socket.listen(
+      _onFrame,
+      onError: (Object error) {
+        _socketClosed = true;
+        _fail('Step connection error: $error');
+      },
+      onDone: () {
+        _socketClosed = true;
+        _fail('Step connection closed');
+      },
+      cancelOnError: false,
+    );
+    final response = await _sendRequest('initialize', {
+      'protocolRange': {'min': 1, 'max': 1},
+    }, timeout: _connectTimeout);
+    if (response['error'] != null) {
+      throw AcpException(_errorMessage(response));
+    }
+    _initialized = true;
+  }
+
+  /// Replays the persisted turns of a resumed StepCode task. Call this after
+  /// subscribing to [events]; history is best effort and never fails the live
+  /// session.
+  Future<void> loadHistory({int limit = 120}) async {
+    if (_disposed) return;
+    try {
+      final response = await _sendRequest('session.messages', {'limit': limit});
+      if (response['error'] != null) return;
+      final payload = _record(response['payload']);
+      final messages = payload['messages'];
+      if (messages is! List) return;
+      for (final raw in messages) {
+        if (raw is! Map) continue;
+        _emitHistory(_record(raw));
+      }
+    } on Object {
+      // History is optional; a live session still works without it.
+    }
+  }
+
+  void _emitHistory(Map<String, dynamic> entry) {
+    final type = entry['type'];
+    final body = _record(entry['message']);
+    final content = body['content'];
+    if (type == 'user') {
+      if (content is String) {
+        if (content.trim().isNotEmpty) _events.add(AcpUserText(content));
+        return;
+      }
+      if (content is! List) return;
+      for (final raw in content) {
+        if (raw is! Map) continue;
+        final block = _record(raw);
+        if (block['type'] == 'text') {
+          final text = block['text']?.toString() ?? '';
+          if (text.trim().isNotEmpty) _events.add(AcpUserText(text));
+        } else if (block['type'] == 'tool_result') {
+          final toolId = block['tool_use_id']?.toString();
+          if (toolId == null) continue;
+          final isError = block['is_error'] == true;
+          _events.add(
+            AcpToolCall(
+              toolCallId: toolId,
+              title: _toolTitles[toolId] ?? 'Tool',
+              status: isError ? 'failed' : 'completed',
+              rawOutput: block['content'],
+            ),
+          );
+        }
+      }
+      return;
+    }
+    if (type != 'assistant') return;
+    if (content is String) {
+      if (content.trim().isNotEmpty) _events.add(AcpTextChunk(content));
+      return;
+    }
+    if (content is! List) return;
+    for (final raw in content) {
+      if (raw is! Map) continue;
+      final block = _record(raw);
+      switch (block['type']) {
+        case 'text':
+          final text = block['text']?.toString() ?? '';
+          if (text.trim().isNotEmpty) _events.add(AcpTextChunk(text));
+        case 'thinking':
+        case 'reasoning':
+          final text = block['text']?.toString() ?? '';
+          if (text.trim().isNotEmpty) _events.add(AcpThoughtChunk(text));
+        case 'tool_use':
+          final id = block['id']?.toString();
+          if (id == null) continue;
+          final title = block['name']?.toString() ?? 'Tool';
+          _toolTitles[id] = title;
+          _events.add(
+            AcpToolCall(
+              toolCallId: id,
+              title: title,
+              status: 'completed',
+              rawInput: block['input'],
+            ),
+          );
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendRequest(
+    String method,
+    Map<String, dynamic> payload, {
+    String? sessionId,
+    Duration? timeout,
+  }) {
+    if (_disposed || _socketClosed) {
+      return Future<Map<String, dynamic>>.error(
+        AcpException(AppStrings.current.t('acp.errorNotConnected')),
+      );
+    }
+    final id = 'req_${++_nextId}';
+    final completer = Completer<Map<String, dynamic>>();
+    _pending[id] = completer;
+    _write({
+      'protocol': _protocolName,
+      'version': _protocolVersion,
+      'kind': 'request',
+      'id': id,
+      'method': method,
+      'sessionId': ?sessionId,
+      'payload': payload,
+    });
+    return completer.future.timeout(
+      timeout ?? _timeout,
+      onTimeout: () {
+        _pending.remove(id);
+        throw AcpException(
+          AppStrings.current.t('acp.sendFailed', args: {'error': method}),
+        );
+      },
+    );
+  }
+
+  void _write(Map<String, dynamic> frame) {
+    if (_disposed || _socketClosed) return;
+    try {
+      _socket.add(jsonEncode(frame));
+    } on StateError {
+      _socketClosed = true;
+    }
+  }
+
+  void _respond(
+    String replyTo, {
+    Map<String, dynamic>? payload,
+    Map<String, dynamic>? error,
+  }) {
+    _write({
+      'protocol': _protocolName,
+      'version': _protocolVersion,
+      'kind': 'response',
+      'id': 'res_${++_nextId}',
+      'replyTo': replyTo,
+      'payload': ?payload,
+      'error': ?error,
+    });
+  }
+
+  void _onFrame(dynamic data) {
+    if (data is! String) return;
+    if (data.length > 16 * 1024 * 1024) {
+      // The framed transport has no size negotiation; drop absurd frames
+      // instead of letting jsonDecode allocate unbounded memory.
+      return;
+    }
+    Map<String, dynamic> frame;
+    try {
+      final decoded = jsonDecode(data);
+      if (decoded is! Map) return;
+      frame = decoded.cast<String, dynamic>();
+    } on FormatException {
+      return;
+    }
+
+    if (frame['kind'] == 'response') {
+      final replyTo = frame['replyTo'];
+      if (replyTo is String) {
+        _pending.remove(replyTo)?.complete(frame);
+      }
+      return;
+    }
+    if (frame['kind'] == 'request') {
+      _onRequest(frame);
+      return;
+    }
+    if (frame['kind'] == 'event') {
+      _onEvent(frame);
+    }
+  }
+
+  void _onRequest(Map<String, dynamic> frame) {
+    final id = frame['id'];
+    if (id is! String) return;
+    final method = frame['method'];
+    if (method == 'permission.request') {
+      final payload = _record(frame['payload']);
+      final toolName = payload['toolName']?.toString() ?? 'Tool';
+      final frameId = id;
+      _events.add(
+        AcpPermissionRequest(
+          id: frameId,
+          toolName: toolName,
+          options: const [
+            AcpPermissionOption(id: 'allow', name: 'Allow', kind: 'allow_once'),
+            AcpPermissionOption(id: 'deny', name: 'Deny', kind: 'reject_once'),
+          ],
+        ),
+      );
+      return;
+    }
+    // SDK tools and hooks are not registered by this client.
+    _respond(
+      id,
+      error: {
+        'code': 'UNSUPPORTED',
+        'message': 'Step $method is not supported',
+      },
+    );
+  }
+
+  void _onEvent(Map<String, dynamic> frame) {
+    final method = frame['method'];
+    final payload = _record(frame['payload']);
+    switch (method) {
+      case 'query.message':
+        _onMessage(_record(payload['message']));
+      case 'user_notification':
+        final message = payload['message']?.toString();
+        if (message != null && message.isNotEmpty) {
+          _lastError = message;
+          _events.add(AcpNotice(message));
+        }
+      case 'extension_error':
+        _fail(payload['message']?.toString() ?? 'Step extension error');
+    }
+  }
+
+  void _onMessage(Map<String, dynamic> message) {
+    final type = message['type'];
+    if (type == 'system') {
+      final sessionId = message['session_id']?.toString();
+      if (sessionId != null && sessionId.isNotEmpty) _sessionId = sessionId;
+      if (!_connectedEmitted && sessionId != null) {
+        _connectedEmitted = true;
+        _events.add(AcpConnected(sessionId));
+      }
+      return;
+    }
+    if (type == 'assistant') {
+      final body = _record(message['message']);
+      final content = body['content'];
+      if (content is String) {
+        if (content.isNotEmpty) {
+          _events.add(AcpTextChunk(content));
+        }
+      } else if (content is List) {
+        for (final block in content) {
+          _onContentBlock(_record(block));
+        }
+      }
+      return;
+    }
+    if (type == 'user') {
+      final body = _record(message['message']);
+      final content = body['content'];
+      if (content is List) {
+        for (final block in content) {
+          final item = _record(block);
+          if (item['type'] != 'tool_result') continue;
+          final toolId = item['tool_use_id']?.toString();
+          if (toolId == null) continue;
+          final isError = item['is_error'] == true;
+          _events.add(
+            AcpToolCall(
+              toolCallId: toolId,
+              title: _toolTitles[toolId] ?? 'Tool',
+              status: isError ? 'failed' : 'completed',
+              rawOutput: item['content'],
+            ),
+          );
+        }
+      }
+      return;
+    }
+    if (type == 'result') {
+      _queryId = null;
+      if (!_turnHadContent) {
+        _events.add(AcpNotice(AppStrings.current.t('acp.emptyReply')));
+      }
+      _events.add(const AcpTurnEnd());
+      return;
+    }
+    if (type == 'status') {
+      if (message['status'] == 'error') {
+        _fail(message['detail']?.toString() ?? 'Step turn failed');
+      }
+      return;
+    }
+    if (type == 'permission_denied') {
+      _events.add(
+        AcpTextChunk(message['message']?.toString() ?? 'Permission denied'),
+      );
+    }
+  }
+
+  void _onContentBlock(Map<String, dynamic> block) {
+    switch (block['type']) {
+      case 'text':
+        final text = block['text']?.toString() ?? '';
+        if (text.isEmpty) return;
+        _turnHadContent = true;
+        _events.add(AcpTextChunk(text));
+      case 'thinking':
+      case 'reasoning':
+        final text = block['text']?.toString() ?? '';
+        if (text.isNotEmpty) {
+          _turnHadContent = true;
+          _events.add(AcpThoughtChunk(text));
+        }
+      case 'tool_use':
+        final id = block['id']?.toString();
+        if (id == null) return;
+        final title = block['name']?.toString() ?? 'Tool';
+        _toolTitles[id] = title;
+        _turnHadContent = true;
+        _events.add(
+          AcpToolCall(
+            toolCallId: id,
+            title: title,
+            status: 'inProgress',
+            rawInput: block['input'],
+          ),
+        );
+    }
+  }
+
+  @override
+  Future<void> sendPrompt(String text) async {
+    if (!_initialized || _disposed) {
+      throw AcpException(AppStrings.current.t('acp.errorNotConnected'));
+    }
+    _lastError = '';
+    _turnHadContent = false;
+    final response = await _sendRequest('query.start', {
+      'prompt': text,
+      'options': {'permissionMode': 'default'},
+    }, sessionId: _sessionId);
+    if (response['error'] != null) {
+      throw AcpException(_errorMessage(response));
+    }
+    final payload = _record(response['payload']);
+    _queryId = payload['queryId']?.toString();
+    final sessionId = payload['sessionId']?.toString();
+    if (sessionId != null && sessionId.isNotEmpty) {
+      _sessionId = sessionId;
+    }
+  }
+
+  @override
+  Future<void> cancel() async {
+    final queryId = _queryId;
+    if (queryId == null) return;
+    try {
+      await _sendRequest('query.interrupt', {
+        'queryId': queryId,
+      }, sessionId: _sessionId);
+    } on Object {
+      // The turn may already have settled.
+    }
+  }
+
+  @override
+  Future<void> respondPermission(String requestId, String optionId) async {
+    _respond(
+      requestId,
+      payload: {
+        'behavior': optionId == 'allow' ? 'allow' : 'deny',
+        if (optionId != 'allow') 'message': 'Denied by the user',
+      },
+    );
+  }
+
+  @override
+  Future<void> cancelPermission(String requestId) async {
+    _respond(
+      requestId,
+      payload: {'behavior': 'deny', 'message': 'Cancelled by the user'},
+    );
+  }
+
+  void _fail(String message) {
+    _lastError = message;
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) {
+        pending.completeError(AcpException(message));
+      }
+    }
+    _pending.clear();
+    if (!_disposed) _events.add(AcpFailure(message));
+  }
+
+  static String _errorMessage(Map<String, dynamic> response) {
+    final error = _record(response['error']);
+    return error['message']?.toString() ?? 'Step protocol error';
+  }
+
+  static Map<String, dynamic> _record(Object? value) {
+    if (value is Map) return value.cast<String, dynamic>();
+    return const {};
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    await _subscription?.cancel();
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) {
+        pending.completeError(
+          AcpException(AppStrings.current.t('acp.errorNotConnected')),
+        );
+      }
+    }
+    _pending.clear();
+    await _socket.close();
+    await _events.close();
+  }
+}

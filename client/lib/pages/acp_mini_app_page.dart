@@ -1,0 +1,1564 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:a2ui_core/a2ui_core.dart';
+import 'package:a2ui_flutter/a2ui_flutter.dart';
+import 'package:acp_dart/acp_dart.dart' show RequestError;
+import 'package:a2ui_flutter/basic_catalog.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_highlight/themes/github.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:highlight/highlight.dart' as hl;
+
+import '../a2ui/agent_catalog.dart';
+import '../l10n/app_strings.dart';
+import '../ui/adaptive_layout.dart';
+import '../ui/app_background.dart';
+import '../ui/app_theme.dart';
+import '../ui/app_widgets.dart';
+import '../ui/haptics.dart';
+import '../models/mini_app.dart';
+import '../models/subagent.dart';
+import '../services/acp_session.dart';
+import '../services/step_session.dart';
+import '../services/live_activity_service.dart';
+import '../services/agent_workspaces.dart';
+import '../services/bridge_agents.dart';
+import '../services/subagent_tracker.dart';
+import '../services/transport_security.dart';
+import '../widgets/diff_view.dart';
+import '../widgets/agent_sidebar.dart';
+import '../widgets/plan_floating_list.dart';
+import '../widgets/subagent_detail.dart';
+import '../widgets/subagent_rail.dart';
+import '../widgets/workspace_panel.dart';
+import 'workspace_picker_sheet.dart';
+
+part 'acp_chat_cards.dart';
+
+const _demoSubagents = bool.fromEnvironment('DEMO_SUBAGENTS');
+const _demoOpenSubagent = bool.fromEnvironment('DEMO_OPEN_SUBAGENT');
+
+class AcpMiniAppPage extends StatefulWidget {
+  const AcpMiniAppPage({super.key, required this.app, this.initialPrompt});
+
+  final MiniApp app;
+  final String? initialPrompt;
+
+  @override
+  State<AcpMiniAppPage> createState() => _AcpMiniAppPageState();
+}
+
+enum _ItemKind {
+  user,
+  agent,
+  thought,
+  system,
+  tool,
+  plan,
+  a2ui,
+  permission,
+  error,
+  image,
+  resource,
+}
+
+class _ChatItem {
+  _ChatItem({
+    required this.kind,
+    this.text = '',
+    this.toolId,
+    this.title,
+    this.status,
+    this.toolKind,
+    this.rawInput,
+    this.rawOutput,
+    this.diffs = const [],
+    this.toolTexts = const [],
+    this.plan = const [],
+    this.images = const [],
+    this.resources = const [],
+    this.surface,
+    this.permission,
+    this.image,
+    this.resource,
+  });
+
+  final _ItemKind kind;
+  String text;
+  final String? toolId;
+  String? title;
+  String? status;
+  String? toolKind;
+  Object? rawInput;
+  Object? rawOutput;
+  List<AcpDiff> diffs;
+  List<String> toolTexts;
+  List<AcpPlanEntry> plan;
+  List<AcpImage> images;
+  List<AcpResource> resources;
+  final SurfaceModel<ComponentImplementation>? surface;
+  final AcpPermissionRequest? permission;
+  final AcpImage? image;
+  final AcpResource? resource;
+  String? resolvedOption;
+  bool resolvingPermission = false;
+
+  factory _ChatItem.user(String text) =>
+      _ChatItem(kind: _ItemKind.user, text: text);
+
+  factory _ChatItem.agent(String text) =>
+      _ChatItem(kind: _ItemKind.agent, text: text);
+
+  factory _ChatItem.thought(String text) =>
+      _ChatItem(kind: _ItemKind.thought, text: text);
+
+  factory _ChatItem.system(String text) =>
+      _ChatItem(kind: _ItemKind.system, text: text);
+
+  factory _ChatItem.error(String text) =>
+      _ChatItem(kind: _ItemKind.error, text: text);
+
+  factory _ChatItem.tool(AcpToolCall event) => _ChatItem(
+    kind: _ItemKind.tool,
+    toolId: event.toolCallId,
+    title: event.title,
+    status: event.status,
+    toolKind: event.kind,
+    rawInput: event.rawInput,
+    rawOutput: event.rawOutput,
+    diffs: event.diffs,
+    toolTexts: event.texts,
+    images: event.images,
+    resources: event.resources,
+  );
+
+  factory _ChatItem.plan(List<AcpPlanEntry> entries) =>
+      _ChatItem(kind: _ItemKind.plan, plan: entries);
+
+  factory _ChatItem.a2ui(SurfaceModel<ComponentImplementation> surface) =>
+      _ChatItem(kind: _ItemKind.a2ui, surface: surface);
+
+  factory _ChatItem.permission(AcpPermissionRequest request) =>
+      _ChatItem(kind: _ItemKind.permission, permission: request);
+
+  factory _ChatItem.image(AcpImage image) =>
+      _ChatItem(kind: _ItemKind.image, image: image);
+
+  factory _ChatItem.resource(AcpResource resource) =>
+      _ChatItem(kind: _ItemKind.resource, resource: resource);
+}
+
+class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
+  final List<_ChatItem> _items = [];
+  final TextEditingController _input = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  final _highlighter = _HighlightHighlighter(githubTheme);
+
+  late MessageProcessor<ComponentImplementation> _a2ui;
+  Subscription? _surfaceCreatedSub;
+  Subscription? _surfaceDeletedSub;
+  AgentSession? _session;
+  StreamSubscription<AcpEvent>? _subscription;
+  WorkspaceSelection? _workspaceSelection;
+  AgentWorkspaceIndex? _workspaceIndex;
+  final SubagentTracker _subagents = SubagentTracker();
+  String? _focusedSubagentId;
+  bool? _sidebarExpandedOverride;
+  int _connectEpoch = 0;
+  bool _switchingTask = false;
+  bool _pickingWorkspace = false;
+  bool _disposed = false;
+  bool _connecting = true;
+  bool _busy = false;
+  bool _streaming = false;
+  bool _nearBottom = true;
+  bool _hasNewBelow = false;
+  String? _error;
+  AcpUsage? _usage;
+  int _workspaceRevision = 0;
+  int _workspaceCachedRevision = -1;
+  List<WorkspaceFileChange> _workspaceFilesCache = const [];
+  List<AcpPlanEntry> _workspacePlanCache = const [];
+  int _operationsCachedRevision = -1;
+  List<WorkspaceOperation> _operationsCache = const [];
+  final Set<String> _pendingApprovalIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _initA2ui();
+    _scroll.addListener(_onScroll);
+    if (_demoSubagents) {
+      _seedDemoSubagents();
+      if (_demoOpenSubagent) {
+        Future<void>.delayed(const Duration(milliseconds: 900), () {
+          if (!mounted) return;
+          final items = _subagents.items;
+          if (items.isNotEmpty) {
+            unawaited(showSubagentDetails(context, items.first));
+          }
+        });
+      }
+    }
+    unawaited(_connect());
+  }
+
+  void _initA2ui() {
+    _a2ui = MessageProcessor<ComponentImplementation>(
+      catalogs: [basicCatalog(), agentCatalog()],
+    );
+    _surfaceCreatedSub = _a2ui.model.onSurfaceCreated.subscribe((surface) {
+      if (!mounted || _disposed) return;
+      setState(() => _items.add(_ChatItem.a2ui(surface)));
+      _scrollToBottom();
+    });
+    _surfaceDeletedSub = _a2ui.model.onSurfaceDeleted.subscribe((id) {
+      if (!mounted || _disposed) return;
+      setState(
+        () => _items.removeWhere(
+          (item) => item.kind == _ItemKind.a2ui && item.surface?.id == id,
+        ),
+      );
+    });
+  }
+
+  /// A2UI surfaces are scoped to one session; a new workspace must not inherit
+  /// surface ids from the previous conversation.
+  void _resetA2ui() {
+    _surfaceCreatedSub?.unsubscribe();
+    _surfaceDeletedSub?.unsubscribe();
+    _surfaceCreatedSub = null;
+    _surfaceDeletedSub = null;
+    _a2ui.dispose();
+    _initA2ui();
+  }
+
+  /// Tracks whether the user is reading the tail of the conversation. While
+  /// they are scrolled up, incoming events must not yank the viewport away.
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final near = position.maxScrollExtent - position.pixels < 72;
+    if (near == _nearBottom) return;
+    setState(() {
+      _nearBottom = near;
+      if (near) _hasNewBelow = false;
+    });
+  }
+
+  Future<void> _connect({WorkspaceSelection? selection}) async {
+    final epoch = ++_connectEpoch;
+    setState(() {
+      _connecting = true;
+      _error = null;
+    });
+    try {
+      final spec = widget.app.acp;
+      final bridge = BridgeAgent.forTransport(spec?.transport);
+      final isStep = bridge?.usesStepProtocol == true;
+      var stepSelection = selection;
+      String? stepTarget;
+
+      if (bridge != null) {
+        final presetUri = Uri.tryParse(spec!.target);
+        final presetCwd = presetUri?.queryParameters['cwd'];
+        final presetSession = presetUri?.queryParameters['session'];
+
+        if (stepSelection == null &&
+            presetCwd != null &&
+            presetCwd.isNotEmpty) {
+          // A saved mini app may already point at one workspace/task.
+          stepTarget = spec.target;
+          try {
+            final index = await AgentWorkspaceClient.fetch(
+              spec.target,
+              agent: bridge.id,
+            );
+            _workspaceIndex = index;
+            AgentWorkspaceInfo? workspace;
+            for (final candidate in index.workspaces) {
+              if (candidate.cwd == presetCwd) {
+                workspace = candidate;
+                break;
+              }
+            }
+            String? taskTitle;
+            if (workspace != null && presetSession != null) {
+              for (final task in workspace.sessions) {
+                if (task.id == presetSession) {
+                  taskTitle = task.title;
+                  break;
+                }
+              }
+            }
+            stepSelection = WorkspaceSelection(
+              cwd: workspace?.cwd ?? presetCwd,
+              workspaceName: workspace?.name ?? presetCwd.split('/').last,
+              sessionId: presetSession,
+              taskTitle: taskTitle,
+            );
+          } on Object {
+            stepSelection = WorkspaceSelection(
+              cwd: presetCwd,
+              workspaceName: presetCwd.split('/').last,
+              sessionId: presetSession,
+            );
+          }
+          if (!mounted) return;
+        } else if (stepSelection == null) {
+          AgentWorkspaceIndex? index;
+          try {
+            index = await AgentWorkspaceClient.fetch(
+              spec.target,
+              agent: bridge.id,
+            );
+          } on Object {
+            // Older bridge without /workspaces: connect straight to its URL.
+            index = null;
+          }
+          if (!mounted) return;
+          _workspaceIndex = index;
+          if (index != null && index.workspaces.isNotEmpty) {
+            final picked = await showWorkspacePicker(
+              context,
+              index: index,
+              activeCwd: _workspaceSelection?.cwd,
+            );
+            if (!mounted) return;
+            if (picked == null) {
+              // Backing out of the workspace picker returns to the list.
+              Navigator.of(context).maybePop();
+              return;
+            }
+            stepSelection = picked;
+          }
+        }
+        if (stepSelection != null && stepTarget == null) {
+          stepTarget = AgentWorkspaceClient.withSelection(
+            spec.target,
+            cwd: stepSelection.cwd,
+            sessionId: stepSelection.sessionId,
+          );
+        }
+      }
+
+      final AgentSession session = isStep
+          ? await StepSession.connect(widget.app, target: stepTarget)
+          : await AcpSession.connect(
+              widget.app,
+              target: stepTarget,
+              preferLocal: true,
+            );
+      if (!mounted || epoch != _connectEpoch) {
+        await session.dispose();
+        return;
+      }
+      _session = session;
+      _workspaceSelection = stepSelection;
+      _subscription = session.events.listen(_onEvent);
+      setState(() => _connecting = false);
+      final sessionId = session.sessionId;
+      if (sessionId != null) _onEvent(AcpConnected(sessionId));
+      if (session is StepSession && stepSelection?.sessionId != null) {
+        await session.loadHistory();
+        if (!mounted || epoch != _connectEpoch) return;
+      }
+      final initialPrompt = widget.initialPrompt;
+      if (initialPrompt != null && initialPrompt.isNotEmpty) {
+        _input.text = initialPrompt;
+        unawaited(_send());
+      }
+    } on Object catch (error) {
+      if (!mounted || epoch != _connectEpoch) return;
+      setState(() {
+        _connecting = false;
+        _error = TransportSecurity.redactText(error.toString());
+      });
+    }
+  }
+
+  Future<void> _disposeSession() async {
+    _connectEpoch += 1;
+    await _subscription?.cancel();
+    _subscription = null;
+    final session = _session;
+    _session = null;
+    await session?.dispose();
+  }
+
+  Future<void> _switchWorkspace() async {
+    if (_pickingWorkspace) return;
+    final spec = widget.app.acp;
+    final bridge = BridgeAgent.forTransport(spec?.transport);
+    if (spec == null || bridge == null) return;
+    _pickingWorkspace = true;
+    try {
+      AgentWorkspaceIndex index;
+      try {
+        index = await AgentWorkspaceClient.fetch(spec.target, agent: bridge.id);
+      } on Object catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(TransportSecurity.redactText(error.toString())),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+      _workspaceIndex = index;
+      final selection = await showWorkspacePicker(
+        context,
+        index: index,
+        activeCwd: _workspaceSelection?.cwd,
+      );
+      if (selection == null || !mounted) return;
+      await _openSelection(selection);
+    } finally {
+      _pickingWorkspace = false;
+    }
+  }
+
+  /// Switches to a workspace/task from the wide sidebar.
+  Future<void> _openSelection(WorkspaceSelection selection) async {
+    if (_switchingTask) return;
+    final current = _workspaceSelection;
+    if (current != null &&
+        current.cwd == selection.cwd &&
+        current.sessionId == selection.sessionId &&
+        _session != null) {
+      return;
+    }
+    _switchingTask = true;
+    try {
+      await _disposeSession();
+      if (!mounted) return;
+      _invalidateWorkspace();
+      _resetA2ui();
+      unawaited(LiveActivityService.clearApproval());
+      setState(() {
+        _items.clear();
+        _subagents.clear();
+        _focusedSubagentId = null;
+        _usage = null;
+        _busy = false;
+        _streaming = false;
+        _pendingApprovalIds.clear();
+        _error = null;
+      });
+      await _connect(selection: selection);
+    } finally {
+      _switchingTask = false;
+    }
+  }
+
+  void _onEvent(AcpEvent event) {
+    if (!mounted || _disposed) return;
+    if (event is AcpConnected) {
+      setState(() {
+        _items.add(
+          _ChatItem.system(
+            AppStrings.current.t(
+              'acp.connectedSystem',
+              args: {'agent': widget.app.name, 'session': event.sessionId},
+            ),
+          ),
+        );
+      });
+    } else if (event is AcpDisconnected) {
+      final session = _session;
+      _session = null;
+      unawaited(_subscription?.cancel());
+      _subscription = null;
+      unawaited(session?.dispose());
+      unawaited(LiveActivityService.clearApproval());
+      setState(() {
+        _busy = false;
+        _streaming = false;
+        _pendingApprovalIds.clear();
+        _items.add(
+          _ChatItem.system(AppStrings.current.t('acp.disconnectedSystem')),
+        );
+      });
+    } else if (event is AcpUserText) {
+      setState(() {
+        _items.add(_ChatItem.user(event.text));
+        _streaming = false;
+      });
+    } else if (event is AcpTextChunk) {
+      setState(() {
+        if (_streaming &&
+            _items.isNotEmpty &&
+            _items.last.kind == _ItemKind.agent) {
+          _items.last.text += event.text;
+        } else {
+          _items.add(_ChatItem.agent(event.text));
+          _streaming = true;
+        }
+      });
+    } else if (event is AcpThoughtChunk) {
+      setState(() {
+        if (_items.isNotEmpty && _items.last.kind == _ItemKind.thought) {
+          _items.last.text += event.text;
+        } else {
+          _items.add(_ChatItem.thought(event.text));
+        }
+      });
+    } else if (event is AcpToolCall) {
+      _invalidateWorkspace();
+      _subagents.apply(event);
+      setState(() {
+        final index = _items.indexWhere(
+          (item) =>
+              item.kind == _ItemKind.tool && item.toolId == event.toolCallId,
+        );
+        if (index >= 0) {
+          final item = _items[index];
+          if (!event.partial) {
+            item.title = event.title;
+            item.status = event.status;
+            item.toolKind = event.kind;
+            item.rawInput = event.rawInput;
+            item.rawOutput = event.rawOutput;
+            item.diffs = event.diffs;
+            item.toolTexts = event.texts;
+            item.images = event.images;
+            item.resources = event.resources;
+          } else {
+            // ToolCallUpdate carries only the fields the agent supplied;
+            // never erase accumulated diffs/input on a status-only update.
+            if (event.title.isNotEmpty) item.title = event.title;
+            if (event.status.isNotEmpty) item.status = event.status;
+            if (event.kind != null) item.toolKind = event.kind;
+            if (event.rawInput != null) item.rawInput = event.rawInput;
+            if (event.rawOutput != null) item.rawOutput = event.rawOutput;
+            if (event.contentProvided) {
+              item.diffs = event.diffs;
+              item.toolTexts = event.texts;
+              item.images = event.images;
+              item.resources = event.resources;
+            }
+          }
+        } else {
+          _items.add(_ChatItem.tool(event));
+        }
+        _streaming = false;
+      });
+    } else if (event is AcpPlan) {
+      _invalidateWorkspace();
+      setState(() {
+        final index = _items.lastIndexWhere(
+          (item) => item.kind == _ItemKind.plan,
+        );
+        if (index >= 0) {
+          _items[index].plan = event.entries;
+        } else {
+          _items.add(_ChatItem.plan(event.entries));
+        }
+        _streaming = false;
+      });
+    } else if (event is AcpA2ui) {
+      setState(() => _streaming = false);
+      try {
+        _a2ui.processMessages(event.messages);
+      } on Object catch (error) {
+        setState(
+          () => _items.add(
+            _ChatItem.error(
+              AppStrings.current.t('acp.a2uiFailed', args: {'error': error}),
+            ),
+          ),
+        );
+      }
+    } else if (event is AcpPermissionRequest) {
+      _pendingApprovalIds.add(event.id);
+      setState(() {
+        _items.add(_ChatItem.permission(event));
+        _streaming = false;
+      });
+      unawaited(_syncApprovalActivity());
+    } else if (event is AcpImage) {
+      setState(() {
+        _items.add(_ChatItem.image(event));
+        _streaming = false;
+      });
+    } else if (event is AcpResource) {
+      setState(() {
+        _items.add(_ChatItem.resource(event));
+        _streaming = false;
+      });
+    } else if (event is AcpNotice) {
+      setState(() => _items.add(_ChatItem.system(event.message)));
+    } else if (event is AcpUsage) {
+      setState(() => _usage = event);
+      return;
+    } else if (event is AcpTurnEnd) {
+      setState(() {
+        _busy = false;
+        _streaming = false;
+      });
+    } else if (event is AcpFailure) {
+      _pendingApprovalIds.clear();
+      unawaited(LiveActivityService.clearApproval());
+      setState(() {
+        _items.add(_ChatItem.error(event.message));
+        _busy = false;
+        _streaming = false;
+      });
+    }
+    if (_items.length > 500) {
+      _items.removeRange(0, _items.length - 500);
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    final session = _session;
+    if (text.isEmpty || session == null || _busy) return;
+
+    unawaited(Haptics.tap());
+    setState(() {
+      _items.add(_ChatItem.user(text));
+      _input.clear();
+      _busy = true;
+      _streaming = false;
+    });
+    _scrollToBottom(force: true);
+
+    try {
+      await session.sendPrompt(text);
+    } on Object catch (error) {
+      if (!mounted || !identical(_session, session)) return;
+      setState(() {
+        _items.add(_ChatItem.error(_sendErrorText(error)));
+        _busy = false;
+      });
+    }
+  }
+
+  String _sendErrorText(Object error) {
+    final text = error is RequestError ? error.message : error.toString();
+    final isDsh = widget.app.acp?.transport == AcpTransportKind.dsh;
+    if (isDsh &&
+        (text.contains('no API key') || text.contains('DEEPSEEK_API_KEY'))) {
+      return AppStrings.current.t('acp.errorDshCredentials');
+    }
+    return AppStrings.current.t('acp.sendFailed', args: {'error': text});
+  }
+
+  Future<void> _stop() async {
+    unawaited(Haptics.warn());
+    await _session?.cancel();
+  }
+
+  Future<void> _respondPermission(
+    _ChatItem item,
+    AcpPermissionOption option,
+  ) async {
+    final request = item.permission;
+    if (request == null ||
+        item.resolvedOption != null ||
+        item.resolvingPermission) {
+      return;
+    }
+    item.resolvingPermission = true;
+    unawaited(Haptics.success());
+    try {
+      await _session?.respondPermission(request.id, option.id);
+      _pendingApprovalIds.remove(request.id);
+      if (!mounted) return;
+      setState(() => item.resolvedOption = option.name);
+      unawaited(_syncApprovalActivity());
+    } finally {
+      item.resolvingPermission = false;
+    }
+  }
+
+  Future<void> _cancelPermission(_ChatItem item) async {
+    final request = item.permission;
+    if (request == null ||
+        item.resolvedOption != null ||
+        item.resolvingPermission) {
+      return;
+    }
+    item.resolvingPermission = true;
+    unawaited(Haptics.tap());
+    try {
+      await _session?.cancelPermission(request.id);
+      _pendingApprovalIds.remove(request.id);
+      if (!mounted) return;
+      setState(
+        () => item.resolvedOption = AppStrings.current.t('acp.cancelled'),
+      );
+      unawaited(_syncApprovalActivity());
+    } finally {
+      item.resolvingPermission = false;
+    }
+  }
+
+  Future<void> _syncApprovalActivity() async {
+    if (_pendingApprovalIds.isEmpty) {
+      await LiveActivityService.clearApproval();
+      return;
+    }
+    final strings = AppStrings.current;
+    final count = _pendingApprovalIds.length;
+    await LiveActivityService.showApproval(
+      session: widget.app.name,
+      title: strings.t('liveActivity.title'),
+      // Tool titles can contain commands or prompt text; keep the lock screen
+      // generic and only show the pending count.
+      tool: strings.t('acp.tool'),
+      detail: count == 1
+          ? strings.t('liveActivity.detailOne')
+          : strings.t('liveActivity.detailMany', args: {'count': count}),
+      count: count,
+    );
+  }
+
+  void _scrollToBottom({bool force = false}) {
+    if (!force && !_nearBottom) {
+      if (!_hasNewBelow) setState(() => _hasNewBelow = true);
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+      );
+      Future<void>.delayed(const Duration(milliseconds: 240), () {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+    });
+  }
+
+  void _jumpToLatest() {
+    unawaited(Haptics.tap());
+    setState(() {
+      _hasNewBelow = false;
+      _nearBottom = true;
+    });
+    _scrollToBottom(force: true);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _connectEpoch += 1;
+    _pendingApprovalIds.clear();
+    unawaited(LiveActivityService.clearApproval());
+    unawaited(_disposeSession());
+    _surfaceCreatedSub?.unsubscribe();
+    _surfaceDeletedSub?.unsubscribe();
+    _a2ui.dispose();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AppBackground(
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = useWorkspaceSplit(MediaQuery.sizeOf(context));
+              // With the keyboard up on a short phone the fixed header can be
+              // taller than the whole body. Collapse it so the timeline and
+              // composer keep a usable height instead of overflowing.
+              final compact = constraints.maxHeight < 420;
+              final chat = Column(
+                children: [
+                  Expanded(child: _buildTimeline(wide)),
+                  _buildComposer(compact: compact),
+                ],
+              );
+              if (!wide) {
+                return Column(
+                  children: [
+                    if (!compact) _header(context),
+                    Expanded(child: chat),
+                  ],
+                );
+              }
+              final snapshot = _workspaceSnapshot();
+              final operations = _workspaceOperations();
+              final canExpandSidebar = constraints.maxWidth >= 1040;
+              final autoExpanded = constraints.maxWidth >= 1180;
+              final sidebarExpanded =
+                  canExpandSidebar &&
+                  (_sidebarExpandedOverride ?? autoExpanded);
+              final panelWidth = (constraints.maxWidth * 0.36)
+                  .clamp(300.0, 500.0)
+                  .toDouble();
+              final current = _workspaceSelection;
+              return Row(
+                children: [
+                  AgentSidebar(
+                    agentName: widget.app.name,
+                    accentHex: widget.app.accentHex,
+                    connected: _session != null,
+                    expanded: sidebarExpanded,
+                    canExpand: canExpandSidebar,
+                    index: _workspaceIndex,
+                    selection: current,
+                    onToggle: () => setState(
+                      () => _sidebarExpandedOverride = !sidebarExpanded,
+                    ),
+                    onBack: () => Navigator.of(context).pop(),
+                    onHome: () =>
+                        Navigator.of(context)
+                            .popUntil((route) => route.isFirst),
+                    onNewTask: () {
+                      if (current == null) {
+                        unawaited(_switchWorkspace());
+                        return;
+                      }
+                      unawaited(
+                        _openSelection(
+                          WorkspaceSelection(
+                            cwd: current.cwd,
+                            workspaceName: current.workspaceName,
+                          ),
+                        ),
+                      );
+                    },
+                    onPickWorkspace: () => unawaited(_switchWorkspace()),
+                    onSelectWorkspace: (workspace) => unawaited(
+                      _openSelection(
+                        WorkspaceSelection(
+                          cwd: workspace.cwd,
+                          workspaceName: workspace.name,
+                        ),
+                      ),
+                    ),
+                    onSelectTask: (workspace, task) => unawaited(
+                      _openSelection(
+                        WorkspaceSelection(
+                          cwd: workspace.cwd,
+                          workspaceName: workspace.name,
+                          sessionId: task.id,
+                          taskTitle: task.title,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        if (!compact) _header(context),
+                        Expanded(child: chat),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: panelWidth,
+                    child: WorkspacePanel(
+                      files: snapshot.files,
+                      operations: operations,
+                      subagents: _subagents.items,
+                      focusedSubagentId: _focusedSubagentId,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _invalidateWorkspace() {
+    _workspaceRevision++;
+  }
+
+  /// Dev-only fixture for layout screenshots (`--dart-define=DEMO_SUBAGENTS`).
+  void _seedDemoSubagents() {
+    _subagents
+      ..apply(
+        const AcpToolCall(
+          toolCallId: 'demo-subagent-1',
+          title: 'Task',
+          status: 'inProgress',
+          kind: 'task',
+          rawInput: {
+            'description': 'Audit the auth flow',
+            'prompt':
+                'Read lib/services/auth.dart and report permission risks.',
+            'subagent_type': 'explore',
+            'model': 'haiku',
+          },
+        ),
+      )
+      ..apply(
+        const AcpToolCall(
+          toolCallId: 'demo-subagent-2',
+          title: 'Task',
+          status: 'completed',
+          kind: 'task',
+          rawInput: {
+            'description': 'Review the workspace patch',
+            'prompt': 'Review the diff and flag regressions.',
+            'subagent_type': 'review',
+          },
+          rawOutput: {'result': 'No critical issues. Two nits in the tests.'},
+        ),
+      )
+      ..apply(
+        const AcpToolCall(
+          toolCallId: 'demo-subagent-3',
+          title: 'Delegate to test runner',
+          status: 'failed',
+          kind: 'delegate',
+          rawInput: {
+            'prompt': 'Run the integration suite.',
+            'agent_type': 'tester',
+          },
+          rawOutput: {
+            'result': 'Timed out after 120s waiting for the simulator.',
+          },
+        ),
+      );
+  }
+
+  void _openSubagent(SubagentInfo subagent, bool wide) {
+    if (wide) {
+      // The right pane already owns the detail view; focus its card instead
+      // of opening a second overlay.
+      setState(() => _focusedSubagentId = subagent.id);
+      return;
+    }
+    unawaited(showSubagentDetails(context, subagent));
+  }
+
+  /// Tool calls, newest first, capped so the pane stays cheap to rebuild.
+  List<WorkspaceOperation> _workspaceOperations() {
+    if (_operationsCachedRevision == _workspaceRevision) {
+      return _operationsCache;
+    }
+    final operations = <WorkspaceOperation>[];
+    for (final item in _items.reversed) {
+      if (item.kind != _ItemKind.tool) continue;
+      if (item.toolId != null && _subagents.contains(item.toolId!)) continue;
+      final title = item.title?.trim();
+      if (title == null || title.isEmpty) continue;
+      operations.add(
+        WorkspaceOperation(
+          title: title,
+          status: item.status ?? 'completed',
+          kind: item.toolKind,
+        ),
+      );
+      if (operations.length >= 100) break;
+    }
+    _operationsCache = operations;
+    _operationsCachedRevision = _workspaceRevision;
+    return operations;
+  }
+
+  ({List<WorkspaceFileChange> files, List<AcpPlanEntry> plan})
+  _workspaceSnapshot() {
+    if (_workspaceCachedRevision == _workspaceRevision) {
+      return (files: _workspaceFilesCache, plan: _workspacePlanCache);
+    }
+    final files = <String, WorkspaceFileChange>{};
+    var plan = const <AcpPlanEntry>[];
+    for (final item in _items) {
+      if (item.kind == _ItemKind.plan) {
+        plan = item.plan;
+      }
+      if (item.kind != _ItemKind.tool) continue;
+      for (final diff in item.diffs) {
+        if ((diff.oldText ?? '') == diff.newText) continue;
+        files[diff.path] = WorkspaceFileChange(
+          path: diff.path,
+          oldText: diff.oldText,
+          newText: diff.newText,
+        );
+      }
+    }
+    _workspaceCachedRevision = _workspaceRevision;
+    _workspaceFilesCache = files.values.toList(growable: false);
+    _workspacePlanCache = plan;
+    return (files: _workspaceFilesCache, plan: _workspacePlanCache);
+  }
+
+  static String _hostLabel(String target) {
+    final uri = Uri.tryParse(target);
+    if (uri == null || uri.host.isEmpty) return target;
+    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+  }
+
+  Widget _header(BuildContext context) {
+    final theme = Theme.of(context);
+    final spec = widget.app.acp;
+    final remote =
+        spec != null &&
+        (spec.transport == AcpTransportKind.websocket ||
+            spec.transport == AcpTransportKind.http ||
+            BridgeAgent.forTransport(spec.transport) != null);
+    final remoteHost = remote ? _hostLabel(spec.target) : null;
+    String? stepLabel;
+    if (BridgeAgent.forTransport(spec?.transport) != null &&
+        _workspaceSelection != null) {
+      final selection = _workspaceSelection!;
+      stepLabel = selection.sessionId == null
+          ? '${selection.workspaceName} · $remoteHost'
+          : '${selection.workspaceName} · '
+                '${selection.taskTitle ?? selection.sessionId}';
+    }
+    final workspace =
+        spec?.cwd ??
+        stepLabel ??
+        remoteHost ??
+        Platform.environment['HOME'] ??
+        Directory.current.path;
+    final connected = _session != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      child: Row(
+        children: [
+          IconOrb(
+            icon: Icons.arrow_back_ios_new_rounded,
+            onPressed: () => Navigator.of(context).pop(),
+            tooltip: AppStrings.current.t('common.back'),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.app.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(
+                      label: connected
+                          ? AppStrings.current.t('acp.connected')
+                          : AppStrings.current.t('acp.disconnected'),
+                      color: connected
+                          ? AppColors.teal
+                          : theme.colorScheme.outline,
+                    ),
+                    if (_usage != null)
+                      StatusPill(
+                        label:
+                            '${formatTokenCount(_usage!.used)} / '
+                            '${formatTokenCount(_usage!.size)}',
+                        color:
+                            _usage!.size > 0 &&
+                                _usage!.used / _usage!.size > 0.8
+                            ? AppColors.amber
+                            : theme.colorScheme.primary,
+                      ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        workspace,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (BridgeAgent.forTransport(spec?.transport) != null && !_connecting)
+            IconOrb(
+              icon: Icons.folder_open_rounded,
+              onPressed: _switchWorkspace,
+              tooltip: AppStrings.current.t('workspace.chooseWorkspace'),
+            ),
+          if (_busy)
+            IconOrb(
+              icon: Icons.stop_rounded,
+              onPressed: _stop,
+              tooltip: AppStrings.current.t('common.stop'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimeline(bool wide) {
+    if (_connecting) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(AppStrings.current.t('acp.starting')),
+          ],
+        ),
+      );
+    }
+    if (_error != null) {
+      final theme = Theme.of(context);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SurfaceCard(
+              color: theme.colorScheme.errorContainer,
+              borderColor: theme.colorScheme.error.withValues(alpha: 0.3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 36,
+                    color: theme.colorScheme.error,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () {
+                      _resetA2ui();
+                      _subagents.clear();
+                      _focusedSubagentId = null;
+                      unawaited(LiveActivityService.clearApproval());
+                      setState(() {
+                        _error = null;
+                        _items.clear();
+                        _invalidateWorkspace();
+                      });
+                      unawaited(_connect());
+                    },
+                    child: Text(AppStrings.current.t('common.retry')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final visible = wide
+        ? _items.where((item) => item.kind != _ItemKind.plan).toList()
+        : _items;
+    final hasContent = visible.any((item) => item.kind != _ItemKind.system);
+    final plan = _workspaceSnapshot().plan;
+    final subagents = _subagents.items;
+    if (!hasContent && plan.isEmpty && subagents.isEmpty) {
+      return _emptyConversation();
+    }
+    var topPadding = plan.isEmpty ? 8.0 : 56.0;
+    if (subagents.isNotEmpty) {
+      final limit = wide ? 3 : 4;
+      final count = subagents.length > limit ? limit : subagents.length;
+      final needed = (plan.isEmpty ? 8.0 : 56.0) + count * 44.0 + 8;
+      if (needed > topPadding) topPadding = needed;
+    }
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => FocusScope.of(context).unfocus(),
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: EdgeInsets.fromLTRB(18, topPadding, 18, 12),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) =>
+                      _itemWidget(visible[index], wide),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!hasContent) Positioned.fill(child: _emptyConversation()),
+        Positioned.fill(child: PlanFloatingList(plan: plan)),
+        Positioned(
+          top: plan.isEmpty ? 8 : 56,
+          right: 14,
+          child: SubagentRail(
+            subagents: subagents,
+            compact: !wide,
+            onSelect: (subagent) => _openSubagent(subagent, wide),
+          ),
+        ),
+        Positioned(right: 16, bottom: 12, child: _jumpToLatestButton()),
+      ],
+    );
+  }
+
+  Widget _jumpToLatestButton() {
+    final theme = Theme.of(context);
+    return AnimatedSlide(
+      offset: _nearBottom ? const Offset(0, 0.35) : Offset.zero,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      child: AnimatedOpacity(
+        opacity: _nearBottom ? 0 : 1,
+        duration: const Duration(milliseconds: 160),
+        child: IgnorePointer(
+          ignoring: _nearBottom,
+          child: Material(
+            color: theme.colorScheme.surface,
+            elevation: 4,
+            shadowColor: Colors.black26,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: theme.colorScheme.outline.withValues(alpha: 0.7),
+              ),
+            ),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: _jumpToLatest,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.arrow_downward_rounded, size: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      AppStrings.current.t('acp.jumpToLatest'),
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    if (_hasNewBelow) ...[
+                      const SizedBox(width: 7),
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppColors.cyan,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyConversation() {
+    final theme = Theme.of(context);
+    final prompts = [
+      AppStrings.current.t('acp.suggest1'),
+      AppStrings.current.t('acp.suggest2'),
+      AppStrings.current.t('acp.suggest3'),
+    ];
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ShellMark(size: 44),
+            const SizedBox(height: 16),
+            Text(
+              AppStrings.current.t('acp.emptyTitle'),
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              AppStrings.current.t('acp.emptyBody'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final prompt in prompts)
+                  ActionChip(
+                    label: Text(prompt),
+                    onPressed: () {
+                      _input.text = prompt;
+                      unawaited(_send());
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _markdown(String text) => MarkdownBody(
+    data: text,
+    selectable: true,
+    shrinkWrap: true,
+    syntaxHighlighter: _highlighter,
+    imageBuilder: (uri, title, alt) {
+      if (!TransportSecurity.isSafeRemoteHttp(uri.toString())) {
+        return _blockedImage(alt);
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.network(
+            uri.toString(),
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) => _blockedImage(alt),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _blockedImage(String? alt) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.image_not_supported_outlined,
+            size: 16,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              alt == null || alt.isEmpty
+                  ? AppStrings.current.t('acp.tool')
+                  : alt,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComposer({bool compact = false}) {
+    final theme = Theme.of(context);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+            decoration: BoxDecoration(
+              color: theme.brightness == Brightness.dark
+                  ? const Color(0xFF171D2B).withValues(alpha: 0.96)
+                  : theme.colorScheme.surface.withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: theme.colorScheme.outline.withValues(alpha: 0.75),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: theme.brightness == Brightness.dark ? 0.3 : 0.06,
+                  ),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _input,
+                    minLines: 1,
+                    maxLines: compact ? 2 : 5,
+                    textInputAction: TextInputAction.newline,
+                    enabled: _session != null,
+                    decoration: InputDecoration(
+                      hintText: AppStrings.current.t('acp.composerHint'),
+                      filled: false,
+                      isDense: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _input,
+                  builder: (context, value, _) {
+                    final sendEnabled =
+                        _session != null &&
+                        !_busy &&
+                        value.text.trim().isNotEmpty;
+                    return Semantics(
+                      button: true,
+                      enabled: sendEnabled,
+                      label: AppStrings.current.t('common.send'),
+                      child: ClipOval(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: sendEnabled
+                                ? const LinearGradient(
+                                    colors: [AppColors.violet, AppColors.cyan],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )
+                                : null,
+                            color: sendEnabled
+                                ? null
+                                : theme.colorScheme.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: sendEnabled ? _send : null,
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 20,
+                                  color: sendEnabled
+                                      ? Colors.white
+                                      : theme.colorScheme.onSurface.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JsonBlock extends StatelessWidget {
+  const _JsonBlock({required this.label, required this.value});
+
+  final String label;
+  final Object? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = value is String
+        ? value as String
+        : const JsonEncoder.withIndent('  ').convert(value);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SelectableText(
+                text,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HighlightHighlighter extends SyntaxHighlighter {
+  _HighlightHighlighter(this.theme);
+
+  final Map<String, TextStyle> theme;
+
+  @override
+  TextSpan format(String source) {
+    final result = hl.highlight.parse(source, autoDetection: true);
+    final nodes = result.nodes;
+    if (nodes == null) return TextSpan(text: source);
+    return TextSpan(
+      children: _convert(nodes),
+      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+    );
+  }
+
+  List<TextSpan> _convert(List<hl.Node> nodes) {
+    final spans = <TextSpan>[];
+    for (final node in nodes) {
+      if (node.value != null) {
+        final classes = (node.className ?? '')
+            .split(' ')
+            .where((value) => value.isNotEmpty);
+        TextStyle? style;
+        for (final className in classes) {
+          final candidate = theme[className];
+          if (candidate != null) {
+            style = style == null ? candidate : style.merge(candidate);
+          }
+        }
+        spans.add(TextSpan(text: node.value, style: style));
+      } else if (node.children != null) {
+        spans.add(TextSpan(children: _convert(node.children!)));
+      }
+    }
+    return spans;
+  }
+}

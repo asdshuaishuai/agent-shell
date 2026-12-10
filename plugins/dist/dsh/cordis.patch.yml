@@ -1,0 +1,6 @@
+# Bundle patch for dsh-agent-shell-bridge: one loader entry that serves dsh
+# through the shared Agent Shell bridge. Agents stay reachable on
+# ws://<host>:8790/<agent>; dsh itself answers on /dsh.
+- insert:
+    - id: agent-shell-bridge
+      name: 'dsh-agent-shell-bridge'
