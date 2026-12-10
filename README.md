@@ -22,6 +22,12 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 | --- | --- | --- |
 | ![MiniMax Code iOS](docs/screenshots/mcode-ios-chat.png) | ![StepCode iOS](docs/screenshots/stepcode-ios-chat.png) | ![DeepSeek Harness iOS](docs/screenshots/dsh-ios-chat.png) |
 
+### 用量与剩余
+
+上下文窗口的剩余量直接显示在标题栏；点开后是本会话累计的输入/输出/缓存/思考 Token。数据来自各 Agent 的实时 usage 事件。
+
+![Usage](docs/screenshots/usage-sheet.png)
+
 ### 子代理
 
 宽屏在右侧操作日志展开；竖屏是 chat 右侧的浮动状态列，点开后从右侧拉出二级窗口。
@@ -41,6 +47,7 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 - **三栏宽屏**：264pt 任务侧栏（窄屏自动收成 64pt 图标栏）+ Agent 流 + 工作区面板。
 - **计划浮层**：计划固定在 chat 右上角，不占工作区 tab；手机和宽屏一致。
 - **文件改动与前后对照**：行级 diff，或“修改前 / 修改后”双栏全文。
+- **用量面板**：标题栏显示上下文剩余；点开查看已用/上限、百分比和本会话输入/输出/缓存/思考 Token。
 - **操作日志 / 子代理**：工具调用与子代理状态；子代理支持 prompt、结果、类型、模型展开。
 - **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、帧/队列上限、日志脱敏。
 - **三语 UI**：English / 简体中文 / 繁體中文，适配 320pt 与 2x 字号。
@@ -103,7 +110,7 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 83/83，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- Flutter：`flutter test` 86/86，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
 - 安全：bridge token、Bun/Node Origin 校验、TLS 配置失败拒绝启动、ACP 方法白名单
@@ -113,6 +120,7 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 - bridge token 仍保存在客户端本地偏好设置中，后续应迁移到 Keychain/Keystore 并用 `Authorization` / WS 子协议传递
 - WebView 仍允许跨 http(s) 导航，`lastUrl` 的页面 JavaScript 持久化需要 origin 白名单
 - StepCode 同一 workspace 的并发客户端可能争用 host；建议共享 host 或明确 busy
+- 用量面板当前同步 Agent 上报的上下文/会话 Token；账号套餐额度（Token Plan / 5h / weekly）需要各 vendor 的第一方 quota API，尚未统一接入
 - 大 JSON / 工具输出仍可能在渲染时格式化；聊天记录有数量上限，但没有完整字节级配额
 - Android / Linux 未做本轮实测
 

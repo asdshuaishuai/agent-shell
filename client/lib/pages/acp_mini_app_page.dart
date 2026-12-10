@@ -34,6 +34,7 @@ import '../widgets/agent_sidebar.dart';
 import '../widgets/plan_floating_list.dart';
 import '../widgets/subagent_detail.dart';
 import '../widgets/subagent_rail.dart';
+import '../widgets/usage_sheet.dart';
 import '../widgets/workspace_panel.dart';
 import 'workspace_picker_sheet.dart';
 
@@ -41,6 +42,7 @@ part 'acp_chat_cards.dart';
 
 const _demoSubagents = bool.fromEnvironment('DEMO_SUBAGENTS');
 const _demoOpenSubagent = bool.fromEnvironment('DEMO_OPEN_SUBAGENT');
+const _demoUsageSheet = bool.fromEnvironment('DEMO_USAGE_SHEET');
 
 class AcpMiniAppPage extends StatefulWidget {
   const AcpMiniAppPage({super.key, required this.app, this.initialPrompt});
@@ -179,6 +181,13 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   bool _hasNewBelow = false;
   String? _error;
   AcpUsage? _usage;
+  int _turnInput = 0;
+  int _turnOutput = 0;
+  int _turnTotal = 0;
+  int _turnCachedRead = 0;
+  int _turnCachedWrite = 0;
+  int _turnThought = 0;
+  bool _demoUsagePending = _demoUsageSheet;
   int _workspaceRevision = 0;
   int _workspaceCachedRevision = -1;
   List<WorkspaceFileChange> _workspaceFilesCache = const [];
@@ -445,6 +454,12 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
         _subagents.clear();
         _focusedSubagentId = null;
         _usage = null;
+        _turnInput = 0;
+        _turnOutput = 0;
+        _turnTotal = 0;
+        _turnCachedRead = 0;
+        _turnCachedWrite = 0;
+        _turnThought = 0;
         _busy = false;
         _streaming = false;
         _pendingApprovalIds.clear();
@@ -595,6 +610,22 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       setState(() => _items.add(_ChatItem.system(event.message)));
     } else if (event is AcpUsage) {
       setState(() => _usage = event);
+      if (_demoUsagePending) {
+        _demoUsagePending = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openUsage();
+        });
+      }
+      return;
+    } else if (event is AcpTurnUsage) {
+      setState(() {
+        _turnInput += event.inputTokens;
+        _turnOutput += event.outputTokens;
+        _turnTotal += event.totalTokens;
+        _turnCachedRead += event.cachedReadTokens ?? 0;
+        _turnCachedWrite += event.cachedWriteTokens ?? 0;
+        _turnThought += event.thoughtTokens ?? 0;
+      });
       return;
     } else if (event is AcpTurnEnd) {
       setState(() {
@@ -932,6 +963,24 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       );
   }
 
+  void _openUsage() {
+    final usage = _usage;
+    if (usage == null) return;
+    unawaited(
+      showUsageSheet(
+        context,
+        contextUsed: usage.used,
+        contextSize: usage.size,
+        inputTokens: _turnInput,
+        outputTokens: _turnOutput,
+        totalTokens: _turnTotal,
+        cachedReadTokens: _turnCachedRead,
+        cachedWriteTokens: _turnCachedWrite,
+        thoughtTokens: _turnThought,
+      ),
+    );
+  }
+
   void _openSubagent(SubagentInfo subagent, bool wide) {
     if (wide) {
       // The right pane already owns the detail view; focus its card instead
@@ -1060,15 +1109,22 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
                           : theme.colorScheme.outline,
                     ),
                     if (_usage != null)
-                      StatusPill(
-                        label:
-                            '${formatTokenCount(_usage!.used)} / '
-                            '${formatTokenCount(_usage!.size)}',
-                        color:
-                            _usage!.size > 0 &&
-                                _usage!.used / _usage!.size > 0.8
-                            ? AppColors.amber
-                            : theme.colorScheme.primary,
+                      Tooltip(
+                        message: AppStrings.current.t('usage.title'),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(99),
+                          onTap: _openUsage,
+                          child: StatusPill(
+                            label:
+                                '${AppStrings.current.t('usage.remaining')} '
+                                '${formatTokenCount((_usage!.size - _usage!.used).clamp(0, _usage!.size))}',
+                            color:
+                                _usage!.size > 0 &&
+                                    _usage!.used / _usage!.size > 0.8
+                                ? AppColors.amber
+                                : theme.colorScheme.primary,
+                          ),
+                        ),
                       ),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 220),

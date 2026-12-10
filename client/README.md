@@ -148,7 +148,7 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 ## 已验证
 
 - `flutter analyze`：0 error（仅剩 material.dart 迁移提示等 info）
-- `flutter test`：83/83 通过（含扫码 payload、A2UI、三语文案一致性与协议中性文案、宽屏三栏、任务侧栏展开/收起、工作区面板与前后对照 diff、subagent 检测/合并/浮动列/二级窗口、Live Activity 通道、长按菜单/左滑撤销/底部表单、扫码页顶部退出键、图标解析与缓存、命名 Agent 面板与 ZCode Web/插件选择、StepCode 工作区 URL 构造、Agent 图标资源、Diff 行级渲染、传输安全判定/脱敏、计划浮层、320pt + 2x 字号首页/操作面板/连接面板/工作区选择器）
+- `flutter test`：86/86 通过（含扫码 payload、A2UI、三语文案一致性与协议中性文案、宽屏三栏、任务侧栏展开/收起、工作区面板与前后对照 diff、subagent 检测/合并/浮动列/二级窗口、Live Activity 通道、长按菜单/左滑撤销/底部表单、扫码页顶部退出键、图标解析与缓存、命名 Agent 面板与 ZCode Web/插件选择、StepCode 工作区 URL 构造、Agent 图标资源、Diff 行级渲染、传输安全判定/脱敏、计划浮层、320pt + 2x 字号首页/操作面板/连接面板/工作区选择器）
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
 - `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功

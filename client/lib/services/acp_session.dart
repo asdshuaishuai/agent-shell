@@ -102,6 +102,25 @@ class AcpPlan extends AcpEvent {
   final List<AcpPlanEntry> entries;
 }
 
+/// Per-turn token accounting returned by ACP `PromptResponse.usage`.
+class AcpTurnUsage extends AcpEvent {
+  const AcpTurnUsage({
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.totalTokens,
+    this.cachedReadTokens,
+    this.cachedWriteTokens,
+    this.thoughtTokens,
+  });
+
+  final int inputTokens;
+  final int outputTokens;
+  final int totalTokens;
+  final int? cachedReadTokens;
+  final int? cachedWriteTokens;
+  final int? thoughtTokens;
+}
+
 class AcpA2ui extends AcpEvent {
   const AcpA2ui(this.messages);
   final List<Map<String, dynamic>> messages;
@@ -523,12 +542,25 @@ class AcpSession implements AgentSession {
       throw StateError(AppStrings.current.t('acp.errorNotConnected'));
     }
     try {
-      await connection.prompt(
+      final response = await connection.prompt(
         PromptRequest(
           sessionId: sessionId,
           prompt: [TextContentBlock(type: 'text', text: text)],
         ),
       );
+      final usage = response.usage;
+      if (usage != null) {
+        _events.add(
+          AcpTurnUsage(
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            totalTokens: usage.totalTokens,
+            cachedReadTokens: usage.cachedReadTokens,
+            cachedWriteTokens: usage.cachedWriteTokens,
+            thoughtTokens: usage.thoughtTokens,
+          ),
+        );
+      }
     } finally {
       if (!_disposed) _events.add(const AcpTurnEnd());
     }
