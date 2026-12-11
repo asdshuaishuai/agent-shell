@@ -24,6 +24,21 @@ Agent Shell 是一个独立的 Agent 聚合客户端与插件桥接项目：它�
 
 > 说明：OSI 的开源定义不允许“禁止商业使用”，因此不存在同时满足“OSI 认可”和“完全禁止商业使用”的软件许可证。AGPL-3.0 是在 OSI 认可范围内对商业闭源最不友好的选择。
 
+## 第三方软件声明
+
+客户端实际包含或链接了第三方开源软件，包括 Flutter engine、Dart SDK、pub 包、
+CocoaPods（swift-collections、OrderedSet 等）以及 iroh Rust core。它们的版权与
+许可证归各自作者所有，不受本项目 AGPL 覆盖。
+
+- 完整清单、逐包归属、Apache-2.0 NOTICE 与通用许可证文本：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- Flutter 构建生成的 Dart / Flutter 聚合许可证：[legal/flutter_NOTICES.txt](legal/flutter_NOTICES.txt)（App 内为 `NOTICES.Z`）
+- 原生与 Rust 许可证原文：[legal/native/](legal/native/)、[legal/rust/](legal/rust/)
+- 在线版本：[asdshuaishuai.github.io/agent-shell/third-party.html](https://asdshuaishuai.github.io/agent-shell/third-party.html)
+
+发布 `.app`、DMG、zip 或任何包含编译产物的包时，必须同时附带 `LICENSE`、
+`NOTICE.md`、`THIRD_PARTY_NOTICES.md` 与 `legal/` 目录。若发布物包含编译后的
+WebAssembly / JavaScript，还必须附带该产物的上游许可证与 NOTICE。
+
 ## 无担保
 
 本软件按“现状”提供，不附带任何明示或默示担保。使用本软件连接、操作 Agent 所产生的文件修改、命令执行、费用与数据风险由使用者自行承担。

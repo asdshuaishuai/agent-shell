@@ -515,6 +515,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  void _showLicenses() {
+    showLicensePage(
+      context: context,
+      applicationName: 'Agent Shell',
+      applicationVersion: '1.0.0',
+      applicationLegalese:
+          'AGPL-3.0-only · Third-party notices: '
+          'https://github.com/asdshuaishuai/agent-shell/blob/main/THIRD_PARTY_NOTICES.md',
+    );
+  }
+
   Future<void> _showAppActions(MiniApp app) async {
     unawaited(Haptics.tap());
     final action = await showModalBottomSheet<String>(
@@ -593,6 +604,17 @@ class _HomePageState extends State<HomePage> {
                               ),
                             ),
                           ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _showLicenses,
+                          icon: const Icon(Icons.article_outlined, size: 18),
+                          label: Text(
+                            AppStrings.current.t('home.openSourceLicenses'),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

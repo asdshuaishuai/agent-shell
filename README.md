@@ -8,7 +8,7 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 
 > 当前许可证为 **AGPL-3.0-only**（OSI 认可）：允许商业使用，但网络服务/衍生作品必须按 AGPL 开放源码；闭源商业使用需要单独授权。
 >
-> 在线主页：[asdshuaishuai.github.io/agent-shell](https://asdshuaishuai.github.io/agent-shell/) · 项目声明：[NOTICE.md](NOTICE.md)
+> 在线主页：[asdshuaishuai.github.io/agent-shell](https://asdshuaishuai.github.io/agent-shell/) · 项目声明：[NOTICE.md](NOTICE.md) · 第三方许可证：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## 截图
 
@@ -53,6 +53,7 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 - **操作日志 / 子代理**：工具调用与子代理状态；子代理支持 prompt、结果、类型、模型展开。
 - **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、帧/队列上限、日志脱敏。
 - **三语 UI**：English / 简体中文 / 繁體中文，适配 320pt 与 2x 字号。
+- **开源许可可见**：首页底部「开源许可」打开 Flutter `LicenseRegistry`，汇总 App 内所有 Dart/Flutter 包；完整第三方文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [legal/](legal/)。
 
 ## 项目结构
 
@@ -61,8 +62,10 @@ agent-shell/
 ├── client/           Flutter 客户端（iOS / macOS，当前以 iOS 为主）
 ├── plugins/          每个 Agent 一个原生插件包 + 共享 hub core
 ├── docs/screenshots/ README 与版本记录使用的截图
+├── legal/            第三方许可证原文（Flutter/CocoaPods/Rust）
 ├── LICENSE           AGPL-3.0-only
 ├── NOTICE.md         项目定位、商标与许可证声明
+├── THIRD_PARTY_NOTICES.md  第三方软件清单与许可证
 └── README.md
 ```
 
@@ -113,7 +116,7 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 86/86，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- Flutter：`flutter test` 87/87，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
 - 安全：bridge token、Bun/Node Origin 校验、TLS 配置失败拒绝启动、ACP 方法白名单
@@ -137,3 +140,4 @@ Licensed under the **GNU Affero General Public License v3.0 only（AGPL-3.0-only
 - 需要闭源商业分发或闭源 SaaS 的，需要单独联系版权所有者取得商业授权。
 - OSI 的开源定义不允许“禁止商业使用”，因此 AGPL-3.0 是 OSI 认可范围内对商业闭源最不友好的选择；更严格的“禁止商用”许可证（PolyForm/BSL/Elastic）不再属于 OSI 认可的开源许可证。
 - 完整条款见 [LICENSE](LICENSE)，项目与商标声明见 [NOTICE.md](NOTICE.md)。
+- 第三方软件（Flutter、Dart 包、CocoaPods、iroh Rust core）的许可证与 NOTICE 见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，原文在 [legal/](legal/)；发布二进制时必须随包附带这些文件。

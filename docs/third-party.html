@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第三方许可证 — Agent Shell</title>
+  <meta name="description" content="Agent Shell 第三方软件许可证、NOTICE 与商标归属。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./"><span class="brand-mark">AS</span><span>Agent Shell</span></a>
+    <nav>
+      <a href="index.html#features">功能</a>
+      <a href="index.html#screens">截图</a>
+      <a href="index.html#start">开始</a>
+      <a href="LICENSE">LICENSE</a>
+      <a href="NOTICE">NOTICE</a>
+      <a class="nav-cta" href="https://github.com/asdshuaishuai/agent-shell">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <section class="section" style="border-top:0">
+      <div class="section-head">
+        <p class="eyebrow">THIRD-PARTY NOTICES</p>
+        <h2>第三方许可证与归属</h2>
+        <p>本项目自身以 AGPL-3.0-only 发布；这里列出随客户端编译或分发的第三方软件。完整机器可读清单与许可证原文在仓库的 <code>legal/</code> 目录。</p>
+        <div class="actions">
+          <a class="button primary" href="LICENSE">项目 LICENSE</a>
+          <a class="button" href="NOTICE">项目 NOTICE</a>
+          <a class="button ghost" href="https://github.com/asdshuaishuai/agent-shell/blob/main/legal/README.md">legal/ 说明</a>
+        </div>
+      </div>
+      <article class="notices-doc">
+<h1 id="third-party-notices">Third-Party Notices</h1>
+<p>Agent Shell 自身以 <strong>AGPL-3.0-only</strong>
+发布。本文件列出随项目分发或编译进客户端的
+第三方软件、它们的许可证与归属信息。</p>
+<blockquote>
+<p>This file is generated. Do not edit it by hand. Run
+<code>node scripts/generate_third_party_notices.mjs</code> after
+changing dependencies.</p>
+</blockquote>
+<h2 id="分发范围--what-ships">分发范围 / What ships</h2>
+<table>
+<thead>
+<tr class="header">
+<th>分发物</th>
+<th>包含的第三方代码</th>
+<th>许可证文本在哪里</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>iOS / macOS 客户端</td>
+<td>Flutter engine、Dart SDK、pub 包、CocoaPods、iroh Rust core</td>
+<td>App 内置 <code>NOTICES.Z</code>；完整文本另见本文件与
+<code>legal/</code></td>
+</tr>
+<tr class="even">
+<td>GitHub Pages</td>
+<td>仅 HTML / CSS / PNG，不含编译代码</td>
+<td>站点
+<code>/LICENSE</code>、<code>/NOTICE</code>、<code>/third-party.html</code></td>
+</tr>
+<tr class="odd">
+<td>插件（Node）</td>
+<td>仅 Node 内置模块，无第三方运行时依赖</td>
+<td>本文件</td>
+</tr>
+<tr class="even">
+<td>仓库源码</td>
+<td>上述依赖的源码引用，不包含其编译产物</td>
+<td>本文件与 <code>legal/</code></td>
+</tr>
+</tbody>
+</table>
+<p>Flutter 在构建时会把所有 Dart / Flutter 包的许可证聚合为 App 内的
+<code>NOTICES.Z</code>。CocoaPods 与 iroh Rust core
+不在该聚合文件中，因此它们的 许可证文本随仓库放在
+<code>legal/native/</code> 与
+<code>legal/rust/</code>，发布二进制时必须一并附带。</p>
+<h2 id="dart--flutter-运行时依赖">Dart / Flutter 运行时依赖</h2>
+<p>当前 <code>client/pubspec.lock</code> 共 99
+个生产依赖（含传递依赖）。构建/测试专用包
+（<code>flutter_test</code>、<code>flutter_lints</code>
+及其传递依赖）不进入客户端产物，未列入下表。 完整许可证文本见 <a
+href="legal/flutter_NOTICES.txt"><code>legal/flutter_NOTICES.txt</code></a>。</p>
+<h3 id="apache-20-19">Apache-2.0 (19)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>Version</th>
+<th>Copyright / attribution</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>a2ui_core</code></td>
+<td>0.10.0</td>
+<td>See upstream license text</td>
+</tr>
+<tr class="even">
+<td><code>a2ui_flutter</code></td>
+<td>0.6.0</td>
+<td>Copyright (c) 2019-2025 James Murty <a
+href="mailto:james@murty.co">james@murty.co</a>; Copyright (c) 2014-2020
+Aaron Bull Schaefer <a
+href="mailto:aaron@elasticdog.com">aaron@elasticdog.com</a></td>
+</tr>
+<tr class="odd">
+<td><code>clock</code></td>
+<td>1.1.3</td>
+<td>See upstream license text</td>
+</tr>
+<tr class="even">
+<td><code>cryptography</code></td>
+<td>2.9.0</td>
+<td>See upstream license text</td>
+</tr>
+<tr class="odd">
+<td><code>decimal</code></td>
+<td>3.2.7</td>
+<td>See upstream license text</td>
+</tr>
+<tr class="even">
+<td><code>flutter_inappwebview</code></td>
+<td>6.2.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_inappwebview_android</code></td>
+<td>1.2.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="even">
+<td><code>flutter_inappwebview_internal_annotations</code></td>
+<td>1.3.0</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_inappwebview_ios</code></td>
+<td>1.2.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="even">
+<td><code>flutter_inappwebview_linux</code></td>
+<td>0.1.0-beta.1</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_inappwebview_macos</code></td>
+<td>1.2.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="even">
+<td><code>flutter_inappwebview_platform_interface</code></td>
+<td>1.4.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_inappwebview_web</code></td>
+<td>1.2.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="even">
+<td><code>flutter_inappwebview_windows</code></td>
+<td>0.7.0-beta.3</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="odd">
+<td><code>iroh_flutter</code></td>
+<td>1.6.0</td>
+<td>Copyright 2026 Leonardo Amoroso Custodio</td>
+</tr>
+<tr class="even">
+<td><code>iroh_quic</code></td>
+<td>1.6.0</td>
+<td>Copyright 2026 Leonardo Amoroso Custodio</td>
+</tr>
+<tr class="odd">
+<td><code>material_color_utilities</code></td>
+<td>0.13.0</td>
+<td>Copyright 2021 Google LLC</td>
+</tr>
+<tr class="even">
+<td><code>preact_signals</code></td>
+<td>7.0.0</td>
+<td>See upstream license text</td>
+</tr>
+<tr class="odd">
+<td><code>rational</code></td>
+<td>2.3.0</td>
+<td>See upstream license text</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bsd-3-clause-69">BSD-3-Clause (69)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>Version</th>
+<th>Copyright / attribution</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>args</code></td>
+<td>2.7.0</td>
+<td>Copyright 2013, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>async</code></td>
+<td>2.13.1</td>
+<td>Copyright 2015, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>characters</code></td>
+<td>1.4.1</td>
+<td>Copyright 2019, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>code_assets</code></td>
+<td>2.2.0</td>
+<td>Copyright 2025, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>collection</code></td>
+<td>1.19.1</td>
+<td>Copyright 2015, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>crypto</code></td>
+<td>3.0.8</td>
+<td>Copyright 2015, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>csslib</code></td>
+<td>1.0.2</td>
+<td>Copyright 2013, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>cupertino_ui</code></td>
+<td>1.1.7</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>ffi</code></td>
+<td>2.2.0</td>
+<td>Copyright 2019, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>file</code></td>
+<td>7.0.1</td>
+<td>Copyright 2017, the Dart project authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>flutter</code></td>
+<td>0.0.0</td>
+<td>Copyright 2014 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>flutter_localizations</code></td>
+<td>0.0.0</td>
+<td>Copyright 2014 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_markdown_plus</code></td>
+<td>1.0.12</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>flutter_web_plugins</code></td>
+<td>0.0.0</td>
+<td>Copyright 2014 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>hooks</code></td>
+<td>2.2.0</td>
+<td>Copyright 2025, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>http</code></td>
+<td>1.6.0</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>http_parser</code></td>
+<td>4.1.2</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>intl</code></td>
+<td>0.20.3</td>
+<td>Copyright 2013, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>jni</code></td>
+<td>1.2.1</td>
+<td>Copyright 2022, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>jni_flutter</code></td>
+<td>1.1.0</td>
+<td>Copyright 2026, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>jni_util</code></td>
+<td>1.0.0</td>
+<td>Copyright 2026, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>json_annotation</code></td>
+<td>4.12.0</td>
+<td>Copyright 2017, the Dart project authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>json_schema_builder</code></td>
+<td>0.1.7</td>
+<td>Copyright 2025 The Flutter Authors.</td>
+</tr>
+<tr class="even">
+<td><code>listen</code></td>
+<td>1.0.1</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>logging</code></td>
+<td>1.3.0</td>
+<td>Copyright 2013, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>markdown</code></td>
+<td>7.3.1</td>
+<td>Copyright 2012, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>material_ui</code></td>
+<td>1.12.0</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>meta</code></td>
+<td>1.19.0</td>
+<td>Copyright 2016, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>mobile_scanner</code></td>
+<td>7.5.0</td>
+<td>Copyright (c) 2022, Julian Steenbakker</td>
+</tr>
+<tr class="even">
+<td><code>objective_c</code></td>
+<td>9.6.4</td>
+<td>Copyright 2024, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>package_config</code></td>
+<td>3.0.0</td>
+<td>Copyright 2019, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>path</code></td>
+<td>1.9.1</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>path_provider</code></td>
+<td>2.1.6</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>path_provider_android</code></td>
+<td>2.3.1</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>path_provider_foundation</code></td>
+<td>2.6.0</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>path_provider_linux</code></td>
+<td>2.2.2</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>path_provider_platform_interface</code></td>
+<td>2.1.3</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>path_provider_windows</code></td>
+<td>2.3.0</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>platform</code></td>
+<td>3.2.0</td>
+<td>Copyright 2017, the Dart project authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>plugin_platform_interface</code></td>
+<td>2.1.8</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>pub_semver</code></td>
+<td>2.2.1</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>record_use</code></td>
+<td>1.1.1</td>
+<td>Copyright 2024, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>shared_preferences</code></td>
+<td>2.5.6</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>shared_preferences_android</code></td>
+<td>2.5.5</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>shared_preferences_foundation</code></td>
+<td>2.6.2</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>shared_preferences_linux</code></td>
+<td>2.4.1</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>shared_preferences_platform_interface</code></td>
+<td>2.4.2</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>shared_preferences_web</code></td>
+<td>2.4.3</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="odd">
+<td><code>shared_preferences_windows</code></td>
+<td>2.4.1</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>source_span</code></td>
+<td>1.10.2</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>string_scanner</code></td>
+<td>1.4.1</td>
+<td>Copyright 2014, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>term_glyph</code></td>
+<td>1.2.2</td>
+<td>Copyright 2017, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>typed_data</code></td>
+<td>1.4.0</td>
+<td>Copyright 2015, the Dart project authors.</td>
+</tr>
+<tr class="even">
+<td><code>url_launcher</code></td>
+<td>6.3.3</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>url_launcher_android</code></td>
+<td>6.3.35</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>url_launcher_ios</code></td>
+<td>6.4.2</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>url_launcher_linux</code></td>
+<td>3.2.3</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>url_launcher_macos</code></td>
+<td>3.2.6</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>url_launcher_platform_interface</code></td>
+<td>2.3.2</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>url_launcher_web</code></td>
+<td>2.4.3</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>url_launcher_windows</code></td>
+<td>3.1.7</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>vector_math</code></td>
+<td>2.4.4</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>video_player</code></td>
+<td>2.14.1</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>video_player_android</code></td>
+<td>2.13.0</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>video_player_avfoundation</code></td>
+<td>2.12.6</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td><code>video_player_platform_interface</code></td>
+<td>6.9.0</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td><code>video_player_web</code></td>
+<td>2.4.0</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+<tr class="even">
+<td><code>web</code></td>
+<td>1.1.2</td>
+<td>Copyright 2023, the Dart project authors.</td>
+</tr>
+<tr class="odd">
+<td><code>xdg_directories</code></td>
+<td>1.1.0</td>
+<td>Copyright 2013 The Flutter Authors. All rights reserved.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mit-10">MIT (10)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>Version</th>
+<th>Copyright / attribution</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>acp_dart</code></td>
+<td>0.6.1</td>
+<td>Copyright (c) 2025 SkrOYC</td>
+</tr>
+<tr class="even">
+<td><code>build_cli_annotations</code></td>
+<td>2.1.1</td>
+<td>Copyright (c) 2018 Kevin Moore</td>
+</tr>
+<tr class="odd">
+<td><code>cupertino_icons</code></td>
+<td>1.0.9</td>
+<td>Copyright (c) 2016 Vladimir Kharlampidi</td>
+</tr>
+<tr class="even">
+<td><code>email_validator</code></td>
+<td>3.0.0</td>
+<td>Copyright (c) 2018 Fredrik Eilertsen</td>
+</tr>
+<tr class="odd">
+<td><code>flutter_highlight</code></td>
+<td>0.7.0</td>
+<td>Copyright (c) 2019 Rongjian Zhang</td>
+</tr>
+<tr class="even">
+<td><code>flutter_rust_bridge</code></td>
+<td>2.13.0</td>
+<td>Copyright (c) 2021 fzyzcjy</td>
+</tr>
+<tr class="odd">
+<td><code>highlight</code></td>
+<td>0.7.0</td>
+<td>Copyright (c) 2019 Rongjian Zhang</td>
+</tr>
+<tr class="even">
+<td><code>html</code></td>
+<td>0.15.7</td>
+<td>Copyright (c) 2006-2012 The Authors</td>
+</tr>
+<tr class="odd">
+<td><code>path_parsing</code></td>
+<td>1.1.0</td>
+<td>Copyright (c) 2018 Dan Field</td>
+</tr>
+<tr class="even">
+<td><code>yaml</code></td>
+<td>3.1.4</td>
+<td>Copyright (c) 2014, the Dart project authors.; Copyright (c) 2006,
+Kirill Simonov.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="composite-1">Composite (1)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>Version</th>
+<th>Copyright / attribution</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>sky_engine</code></td>
+<td>0.0.0</td>
+<td>Copyright (c) 2017-2022 Advanced Micro Devices, Inc. All rights
+reserved.; Copyright © 2005-2014 Rich Felker, et al.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="上游-notice-文件">上游 NOTICE 文件</h2>
+<p>Apache-2.0 第 4(d) 条要求随分发携带上游 NOTICE
+归属。以下为当前运行时依赖 中实际带有 NOTICE
+文件的包；文本按上游原样保留。</p>
+<h3 id="decimal-327"><code>decimal</code> 3.2.7</h3>
+<pre class="text"><code>Copyright 2013 Alexandre Ardhuin
+
+Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.</code></pre>
+<h3 id="rational-230"><code>rational</code> 2.3.0</h3>
+<pre class="text"><code>Copyright 2013 Alexandre Ardhuin
+
+Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.</code></pre>
+<h2 id="原生依赖--native-dependencies">原生依赖 / Native
+dependencies</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Component</th>
+<th>Version</th>
+<th>License</th>
+<th>Copyright / attribution</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Flutter engine + Dart SDK</td>
+<td>Flutter 3.50 / Dart 3.14</td>
+<td>BSD-3-Clause + bundled third-party notices</td>
+<td>The Flutter Authors; see <code>NOTICES.Z</code></td>
+</tr>
+<tr class="even">
+<td>swift-collections</td>
+<td>1.1.1</td>
+<td>Apache-2.0</td>
+<td>Apple Inc. / Swift project; see
+<code>legal/native/swift-collections_LICENSE.txt</code></td>
+</tr>
+<tr class="odd">
+<td>InternalCollectionsUtilities</td>
+<td>1.1.1</td>
+<td>Apache-2.0</td>
+<td>Part of swift-collections; same license</td>
+</tr>
+<tr class="even">
+<td>OrderedSet</td>
+<td>6.0.3</td>
+<td>MIT + BSD-3-Clause (upstream file concatenates both)</td>
+<td>Copyright (c) 2015, Weebly; see
+<code>legal/native/OrderedSet_LICENSE.txt</code></td>
+</tr>
+<tr class="odd">
+<td>iroh_flutter / iroh_quic</td>
+<td>1.6.0</td>
+<td>Apache-2.0</td>
+<td>Copyright 2026 Leonardo Amoroso Custodio; see
+<code>legal/native/iroh_flutter_LICENSE.txt</code></td>
+</tr>
+<tr class="even">
+<td>mobile_scanner</td>
+<td>7.5.0</td>
+<td>BSD-3-Clause</td>
+<td>Copyright (c) 2022, Julian Steenbakker; see
+<code>legal/native/mobile_scanner_LICENSE.txt</code></td>
+</tr>
+<tr class="odd">
+<td>flutter_inappwebview (iOS/macOS)</td>
+<td>6.2.0-beta.3</td>
+<td>Apache-2.0</td>
+<td>Copyright 2023 Lorenzo Pichilli</td>
+</tr>
+<tr class="even">
+<td>video_player_avfoundation</td>
+<td>2.12.6</td>
+<td>BSD-3-Clause</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td>url_launcher_ios / url_launcher_macos</td>
+<td>6.4.2 / 3.2.6</td>
+<td>BSD-3-Clause</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="even">
+<td>shared_preferences_foundation</td>
+<td>2.6.2</td>
+<td>BSD-3-Clause</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+<tr class="odd">
+<td>path_provider_foundation</td>
+<td>2.6.0</td>
+<td>BSD-3-Clause</td>
+<td>Copyright 2013 The Flutter Authors</td>
+</tr>
+</tbody>
+</table>
+<h2 id="iroh-rust-core">iroh Rust core</h2>
+<p><code>iroh_flutter</code> 会把一个 Rust 静态库编译进 iOS / macOS
+客户端。该 Rust core 解析出 402 个 crate，许可证表达式分布如下：</p>
+<table>
+<thead>
+<tr class="header">
+<th>Declared license expression</th>
+<th>Crates</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MIT OR Apache-2.0</code></td>
+<td>211</td>
+</tr>
+<tr class="even">
+<td><code>MIT</code></td>
+<td>73</td>
+</tr>
+<tr class="odd">
+<td><code>Apache-2.0 OR MIT</code></td>
+<td>36</td>
+</tr>
+<tr class="even">
+<td><code>Unicode-3.0</code></td>
+<td>18</td>
+</tr>
+<tr class="odd">
+<td><code>MIT/Apache-2.0</code></td>
+<td>12</td>
+</tr>
+<tr class="even">
+<td><code>Zlib OR Apache-2.0 OR MIT</code></td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<td><code>Unlicense OR MIT</code></td>
+<td>4</td>
+</tr>
+<tr class="even">
+<td><code>Apache-2.0</code></td>
+<td>4</td>
+</tr>
+<tr class="odd">
+<td><code>BSD-3-Clause</code></td>
+<td>4</td>
+</tr>
+<tr class="even">
+<td><code>Unlicense</code></td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<td><code>Apache-2.0/MIT</code></td>
+<td>3</td>
+</tr>
+<tr class="even">
+<td><code>Apache-2.0 OR ISC OR MIT</code></td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<td><code>Zlib</code></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><code>BSD-3-Clause OR MIT OR Apache-2.0</code></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><code>ISC</code></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><code>Unlicense/MIT</code></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><code>CDLA-Permissive-2.0</code></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><code>BSD-2-Clause OR Apache-2.0 OR MIT</code></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><code>0BSD OR MIT OR Apache-2.0</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>CC0-1.0 OR MIT-0 OR Apache-2.0</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>MIT OR Apache-2.0 OR BSD-1-Clause</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>Apache-2.0 / MIT</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>MIT OR Apache-2.0 OR Zlib</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>MIT OR Zlib OR Apache-2.0</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>MIT OR Apache-2.0 OR LGPL-2.1-or-later</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>Apache-2.0 AND ISC</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>Apache-2.0 OR BSL-1.0</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>BSD-2-Clause</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>(MIT OR Apache-2.0) AND Unicode-3.0</code></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><code>Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT</code></td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<p>完整的 crate 清单（名称、版本、SPDX 表达式、仓库）见 <a
+href="legal/rust/CRATES.tsv"><code>legal/rust/CRATES.tsv</code></a>；所有随
+crate 归档的许可证与 NOTICE 原文、以及缺少许可证文件的 crate
+的归属说明，见 <a
+href="legal/rust/LICENSE_TEXTS.txt"><code>legal/rust/LICENSE_TEXTS.txt</code></a>。</p>
+<h2 id="第三方商标与界面素材">第三方商标与界面素材</h2>
+<p>ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex
+的名称、 图标与界面截图归各自权利人所有。本项目仅在说明兼容性、识别
+Agent 入口时使用，
+不表示与任何官方团队存在隶属、代理或背书关系。这些素材不适用 AGPL-3.0。
+详见 <a href="NOTICE.md"><code>NOTICE.md</code></a>。</p>
+<h2 id="完整许可证文本">完整许可证文本</h2>
+<p>以下为客户端主要第三方许可证的通用文本。逐包版权行见上面的表格；
+Flutter / Dart 的完整聚合文本见
+<code>legal/flutter_NOTICES.txt</code>。</p>
+<h3 id="apache-license-20">Apache License 2.0</h3>
+<pre class="text"><code>Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      &quot;License&quot; shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      &quot;Licensor&quot; shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      &quot;Legal Entity&quot; shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      &quot;control&quot; means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      &quot;You&quot; (or &quot;Your&quot;) shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      &quot;Source&quot; form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      &quot;Object&quot; form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      &quot;Work&quot; shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      &quot;Derivative Works&quot; shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      &quot;Contribution&quot; shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, &quot;submitted&quot;
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as &quot;Not a Contribution.&quot;
+
+      &quot;Contributor&quot; shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a &quot;NOTICE&quot; text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an &quot;AS IS&quot; BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets &quot;[]&quot;
+      replaced with your own identifying information. (Don&#39;t include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same &quot;printed page&quot; as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.</code></pre>
+<h3 id="bsd-3-clause-license">BSD 3-Clause License</h3>
+<pre class="text"><code>BSD 3-Clause License
+
+Copyright (c) 2022, Julian Steenbakker
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS &quot;AS IS&quot;
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</code></pre>
+<h3 id="mit-license">MIT License</h3>
+<pre class="text"><code>MIT License
+
+Copyright (c) 2025 SkrOYC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</code></pre>
+<h2 id="发布二进制时的检查清单">发布二进制时的检查清单</h2>
+<ol type="1">
+<li>确认 <code>.app</code> 内包含 Flutter 生成的
+<code>NOTICES.Z</code>。</li>
+<li>把
+<code>LICENSE</code>、<code>NOTICE.md</code>、<code>THIRD_PARTY_NOTICES.md</code>
+与整个 <code>legal/</code> 目录放进发布压缩包（或 DMG 的
+<code>Licenses</code> 目录）。</li>
+<li>如果新增 pub / CocoaPods / Cargo 依赖，先运行
+<code>node scripts/generate_third_party_notices.mjs</code>，并重新生成
+Rust 附录。</li>
+<li>如果发布页面包含编译后的 WebAssembly / JavaScript，必须同时提供其
+上游许可证与 NOTICE，不能只放项目自己的 AGPL。</li>
+</ol>
+<hr />
+<p>Generated from <code>client/pubspec.lock</code>, CocoaPods lockfiles
+and iroh_flutter's Cargo metadata. License texts are reproduced verbatim
+from the upstream packages; copyright remains with their respective
+owners.</p>
+
+      </article>
+    </section>
+  </main>
+  <footer>
+    <span>Agent Shell · Copyright (c) 2026 kelthas</span>
+    <span>
+      <a href="https://github.com/asdshuaishuai/agent-shell">GitHub</a>
+      <a href="LICENSE">License</a>
+      <a href="NOTICE">Notice</a>
+      <a href="third-party.html">Third-party</a>
+    </span>
+  </footer>
+</body>
+</html>
