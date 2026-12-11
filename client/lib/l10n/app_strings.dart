@@ -265,6 +265,9 @@ final class AppStrings {
       'acp.valueTooLarge': 'This value is too large to display.',
       'acp.transcriptTrimmed': 'Earlier messages are left out to keep this conversation light ({count}).',
       'acp.starting': 'Connecting session…',
+      'acp.slowStart':
+          'StepCode is still starting. It usually waits for an MCP server to '
+          'connect; the reason shows here once it answers.',
       'acp.emptyTitle': 'Start a conversation',
       'acp.emptyBody':
           'Ask your agent to plan, edit, run, or explain something.',
@@ -642,6 +645,7 @@ final class AppStrings {
       'acp.transcriptTrimmed': '为控制内存占用，较早的 {count} 条消息已不再显示。',
 
       'acp.starting': '正在连接会话…',
+      'acp.slowStart': 'StepCode 仍在启动，通常是在等某个 MCP 服务器连接；它回应后，原因会显示在这里。',
       'acp.emptyTitle': '开始对话',
       'acp.emptyBody': '让你的 Agent 规划、修改、运行或解释一些东西。',
       'acp.suggest1': '总结这个仓库',
@@ -1008,6 +1012,7 @@ final class AppStrings {
       'acp.valueTooLarge': '內容過大，無法顯示。',
       'acp.transcriptTrimmed': '為控制記憶體用量，較早的 {count} 則訊息已不再顯示。',
       'acp.starting': '正在連線工作階段…',
+      'acp.slowStart': 'StepCode 仍在啟動，通常是在等某個 MCP 伺服器連線；它回應後，原因會顯示在這裡。',
       'acp.emptyTitle': '開始對話',
       'acp.emptyBody': '讓你的 Agent 規劃、修改、執行或解釋一些東西。',
       'acp.suggest1': '總結這個倉庫',

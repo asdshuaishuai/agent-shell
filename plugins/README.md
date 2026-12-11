@@ -122,13 +122,14 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 node --test plugins/test
 ```
 
-不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例。
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。
 
 ## 已验证（本机实测）
 
 - 两种拓扑都跑通：**本进程起 hub** 与 **经 `/register` 注册进已有 hub**，step / zcode / mcode / dsh / claude / codex 的「选工作区」「选任务」全部生效
 - 本机同时注册 5 个 agent：`/health` 返回 step / zcode / mcode / claude / codex；`/workspaces?agent=` 分别返回各自工作区
 - StepCode 用自定义测试模型 `teleai/xing4.1-preview` 走通 `initialize` → `query.start` → `ASSISTANT_FINAL "STEP_OK"`
+- StepCode 启动耗时（本仓库适配器 + 私有端口 + 测试模型）：改动前 `initialize` 30.5 秒；停用 4 个启动不了的 MCP 条目、给 13 个条目设 `startup_timeout_sec = 10` 后 2.4–3.3 秒；再给 9 个 npx 条目限制 npm 等 registry 的时间后，把 registry 人为拖慢到 8 秒也只是 5.7 秒，9 个服务器全部从本地缓存启动
 - mcode：CLI `mcode exec` 返回 `MCODE_CLI_OK`，适配器 `MCODE_OK`，统一 hub `/mcode` 返回 `MCODE_HUB_OK`。Claude Code `CLAUDE_OK`；Codex ACP 全链路通，当前自定义网关返回 402 余额不足（适配层正常）
 - ZCode 多工作区：`/workspaces?agent=zcode` 返回全部 workspace；`?cwd=&session=` 恢复任务并回放历史（4 条 user / 11 thought / 7 assistant / 11 tool）
 - 打包产物脱离仓库可运行：`dist/zcode` 自己起 hub、`dist/dsh` 注册进去，`/health` 两个 agent 齐全，目录正常返回

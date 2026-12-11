@@ -148,7 +148,7 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 ## 已验证
 
 - `flutter analyze`：0 error（仅剩 material.dart 迁移提示等 info）
-- `flutter test`：86/86 通过（含扫码 payload、A2UI、三语文案一致性与协议中性文案、宽屏三栏、任务侧栏展开/收起、工作区面板与前后对照 diff、subagent 检测/合并/浮动列/二级窗口、Live Activity 通道、长按菜单/左滑撤销/底部表单、扫码页顶部退出键、图标解析与缓存、命名 Agent 面板与 ZCode Web/插件选择、StepCode 工作区 URL 构造、Agent 图标资源、Diff 行级渲染、传输安全判定/脱敏、计划浮层、320pt + 2x 字号首页/操作面板/连接面板/工作区选择器）
+- `flutter test`：175/175 通过（含桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、宽屏三栏、任务侧栏展开/收起、工作区面板与前后对照 diff、subagent 检测/合并/浮动列/二级窗口、Live Activity 通道、长按菜单/左滑撤销/底部表单、扫码页顶部退出键、图标解析与缓存、命名 Agent 面板与 ZCode Web/插件选择、StepCode 工作区 URL 构造、Agent 图标资源、Diff 行级渲染、传输安全判定/脱敏、计划浮层、320pt + 2x 字号首页/操作面板/连接面板/工作区选择器）
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
 - `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功
@@ -162,6 +162,7 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 - ZCode 插件（ZCode 4.2.0 / CLI 0.18.4）：`/workspaces?agent=zcode` 返回 31 个工作区、125 个会话（来自 ZCode 自己的 `session/list`）；`?cwd=` 新建会话与 `?session=` 恢复任务在「本进程起桥接」和「注册进已有桥接」两条路径都通过。4.2 的 CLI 没有 ACP 入口，仍走 app-server 翻译；它挪动了内置 provider 配置，适配器会在 CLI 自己找不到时用 `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` 注入
 - 插件双拓扑矩阵：step / zcode / mcode / dsh / claude / codex 的「选工作区」「选任务」在 hub 与 link 两条路径全部通过；本机同时注册 5 个 agent 时 `/health` 返回 step / zcode / mcode / claude / codex
 - StepCode 自定义测试模型：`AGENT_SHELL_STEP_MODEL=teleai/xing4.1-preview` 下 `initialize` → `query.start` → `ASSISTANT_FINAL "STEP_OK"`（不再依赖 Step 账号额度）
+- StepCode 启动：停用配置里 4 个启动不了的 MCP 条目、给 13 个条目设 10 秒超时后，macOS 客户端经私有端口连接，新任务 2.5–3.3 秒出对话，恢复任务 2.9 秒（改动前 30.5 秒）；适配器预检的警告在对话顶部显示为琥珀色卡片
 - mcode：`mcode exec` 返回 `MCODE_CLI_OK`，适配器返回 `MCODE_OK`，统一 hub `/mcode` 返回 `MCODE_HUB_OK`；Claude Code `CLAUDE_OK`；Codex ACP 全链路通，当前自定义网关返回 402 余额不足（适配层正常把错误透出）
 - ZCode 多工作区 + 恢复：App 打开 `/zcode` 先显示工作区列表（deepcodeUI 36 个任务等）；选历史任务后 `session/resume` + 历史回放（user / thought / assistant / tool 卡片）并在顶部显示工作区·任务
 - 已安装插件：ZCode marketplace `agent-shell-plugins`、Claude `agent-shell-claude@agent-shell-plugins`、Codex `agent-shell-codex@agent-shell-plugins`、StepCode `~/.stepcode/plugins/agent-shell-remote`
@@ -301,7 +302,7 @@ StepCode 的 `step --sdk-stdio` 使用 `step-agent-sdk` v1：4 字节大端长�
 
 桌面端 `Plugins → Installed` 会列出 **Agent Shell Remote**；用 `Plugins → New → Import plugin` 导入同目录打出的 ZIP 也可以。StepCode CLI/TUI 与桌面端都会加载插件的 MCP server，MCP server 启动时拉起桥接（默认 `ws://127.0.0.1:8790/step`；端口已被别的插件占用时改为注册进去）。
 
-桌面端是 Electron，插件会自动用已安装的 `~/.stepcode/bin/step` 作为 SDK host。SDK host 启动时会先绑定 MCP servers，配置里有超时的 MCP 时 `initialize` 可能要 30 秒左右，App 侧超时已放宽到 75 秒。
+桌面端是 Electron，插件会自动用已安装的 `~/.stepcode/bin/step` 作为 SDK host。SDK host 启动时会先连完 `~/.stepcode/config.toml` 里的全部 MCP 服务器才应答 `initialize`，这是 StepCode 自身的行为：某个服务器启动不了时，默认要等它 30 秒。停用启动不了的条目并给远程 / npx 条目设 `startup_timeout_sec = 10` 后，实测 2.4–3.3 秒。插件在客户端连上时先做一次只读预检，把会拖慢启动的条目（命令路径不存在、仅大小写不同的重复条目、没有超时的远程 / npx 条目）作为警告送进对话；`initialize` 超过 8 秒时对话区提示「StepCode 仍在启动」，75 秒上限不变。
 
 App 里 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`，并在 Token 栏粘贴那台电脑上的 `~/.agent-shell/bridge-token`（本机桥接在 macOS 上会自动读取）。局域网：启动 StepCode 时设 `AGENT_SHELL_BRIDGE_HOST=0.0.0.0`（默认只绑 loopback）。
 
@@ -320,9 +321,9 @@ App 里 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`，并在 Token 栏�
 - `initialize` → `query.start` / `query.interrupt`
 - `query.message` 里 `system init`、`assistant`（text / tool_use）、`user`（tool_result）、`result` 映射到现有聊天时间线
 - `permission.request` 映射为原生权限卡；`sdk_tool.invoke` / `hook.invoke` 未启用
-- `user_notification` 作为系统提示显示（例如额度、MCP 警告）
+- `user_notification` 作为警告卡片显示（例如额度、MCP 警告）；StepCode 在 `initialize` 之前发出的那些先留在会话里，页面订阅后补上
 
-当前这台机器的 Step 账号返回 `no left credit for step plan`，所以能连上、能发 prompt，但模型回复为空；更换有额度的账号即可。
+没有 Step 账号额度时用自定义模型：`AGENT_SHELL_STEP_MODEL=teleai/xing4.1-preview` 下 `initialize` → `query.start` 正常返回。
 
 
 ## ZCode（插件 / ACP 桥）

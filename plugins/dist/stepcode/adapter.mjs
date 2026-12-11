@@ -7,6 +7,8 @@ import { finalizeWorkspaces, groupSessionsByCwd } from "./core/catalog.mjs";
 import { agentEnv, envInt, envStr, homeDir } from "./core/env.mjs";
 import { Host, HostPool } from "./core/pool.mjs";
 
+import { createPreflight } from "./preflight.mjs";
+
 const MAX_FRAME = 8 * 1024 * 1024;
 const SESSION_READ_BYTES = 96 * 1024;
 const MAX_SESSION_META = 500;
@@ -380,6 +382,28 @@ export function createStepAdapter({ log }) {
     maxHosts: envInt("AGENT_SHELL_STEP_MAX_HOSTS", envInt("STEP_AGENT_SHELL_MAX_HOSTS", 2)),
     idleMs: envInt("AGENT_SHELL_STEP_IDLE_MS", envInt("STEP_AGENT_SHELL_IDLE_MS", 600000)),
     model: envStr("AGENT_SHELL_STEP_MODEL", envStr("STEP_MODEL", "")),
+    configPath: envStr(
+      "AGENT_SHELL_STEP_CONFIG",
+      join(homeDir() || process.cwd(), ".stepcode", "config.toml"),
+    ),
+  };
+  // The SDK host connects every MCP server before it answers `initialize`.
+  // Whatever is going to hold that up is named to the client up front.
+  const preflight = createPreflight({ configPath: config.configPath, log });
+  let notices = 0;
+  const sendPreflight = (peer) => {
+    for (const message of preflight()) {
+      peer.send(
+        JSON.stringify({
+          protocol: "step-agent-sdk",
+          version: 1,
+          kind: "event",
+          id: `evt_agent_shell_${++notices}`,
+          method: "user_notification",
+          payload: { message, type: "warning" },
+        }),
+      );
+    }
   };
   const available = existsSync(config.stepBin);
   const pool = new HostPool({
@@ -445,6 +469,7 @@ export function createStepAdapter({ log }) {
       }
       peer.onText = (text) => host.fromClient(peer, text);
       peer.onClose = () => host.detach(peer);
+      sendPreflight(peer);
       // The client may have written initialize before workspace discovery
       // finished; replay those frames now that the host is attached.
       for (const text of peer.pending.splice(0)) host.fromClient(peer, text);

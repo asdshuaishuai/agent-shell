@@ -117,8 +117,9 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 167/167，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
-- 插件：`node --test plugins/test` 77/77，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例
+- Flutter：`flutter test` 175/175，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- 插件：`node --test plugins/test` 88/88，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例，以及 StepCode 适配器的 MCP 预检
+- StepCode 启动：SDK host 要等配置里全部 MCP 服务器连上或超时才应答 `initialize`。本机停用 4 个启动不了的条目、给 13 个远程 / npx 条目设 `startup_timeout_sec = 10`、给 npx 条目限制 npm 等 registry 的时间后，经桥接实测新任务 2.5–3.3 秒、恢复任务 2.9 秒（改动前 30.5 秒）
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
 - 安全：bridge token、Bun/Node Origin 校验（含 `[::1]` 等 IPv6 回环写法）、TLS 配置失败拒绝启动、ACP 方法白名单与参数剥离、被拒绝的方法直接回给客户端、目录里没有的工作区不启动进程、子进程不继承 bridge token、debug 日志集中脱敏
@@ -129,7 +130,8 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 - WebView 仍允许跨 http(s) 导航；`lastUrl` 只持久化应用自身 origin 的地址，注入脚本也只在该 origin 执行
 - StepCode 的 host 按「工作区 + 任务」区分，不同任务各自一个进程；同一任务的第二个客户端会被拒绝（1013），不会并发恢复同一会话
 - 用量面板当前同步 Agent 上报的上下文/会话 Token；账号套餐额度（Token Plan / 5h / weekly）需要各 vendor 的第一方 quota API，尚未统一接入
-- 大 JSON / 工具输出仍可能在渲染时格式化；聊天记录有数量上限，但没有完整字节级配额
+- 聊天记录有上限（500 条 / 40 万字符），超出后省略最早的轮次并提示；单条消息超过 16 MiB 会结束会话
+- StepCode 启动时连接全部已启用的 MCP 服务器是它自身的行为，插件改不成后台连接；插件能做的是提前点名会拖慢启动的条目（适配器预检 + 客户端 8 秒后提示）
 - Android / Linux 未做本轮实测
 
 ## License

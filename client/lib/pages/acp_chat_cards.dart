@@ -15,6 +15,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
       _ItemKind.agent => _agentBubble(item),
       _ItemKind.thought => _thoughtBubble(item),
       _ItemKind.system => _systemChip(item),
+      _ItemKind.notice => _noticeCard(item),
       _ItemKind.tool => _toolCard(item, wide),
       _ItemKind.plan => _planCard(item),
       _ItemKind.a2ui => _a2uiCard(item),
@@ -551,6 +552,42 @@ extension _AcpChatCards on _AcpMiniAppPageState {
                           ),
                 ],
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Something the agent wants read that is not part of the conversation,
+  /// such as an MCP server it could not start. It is the only thing in a new
+  /// conversation, so it counts as content and is never covered by the empty
+  /// state.
+  Widget _noticeCard(_ChatItem item) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: SurfaceCard(
+        color: AppColors.amber.withValues(alpha: dark ? 0.10 : 0.06),
+        borderColor: AppColors.amber.withValues(alpha: 0.38),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.warning_amber_rounded,
+                size: 16,
+                color: AppColors.amber,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SelectableText(
+                item.text,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
           ],
         ),
       ),

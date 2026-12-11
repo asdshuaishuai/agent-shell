@@ -268,6 +268,34 @@ abstract class AgentSession {
   Future<void> dispose();
 }
 
+/// What a session raised before anything listened to its events.
+///
+/// A broadcast stream drops what arrives without a listener, and StepCode
+/// reports an MCP server that cannot start while the client is still waiting
+/// for `initialize`, which is before the page subscribes. The page takes these
+/// right after it subscribes.
+class EarlyEvents {
+  static const _limit = 20;
+
+  final List<AcpEvent> _events = [];
+
+  /// Passes [event] to [stream], or keeps it while the stream has no listener.
+  void deliver(AcpEvent event, StreamController<AcpEvent> stream) {
+    if (stream.hasListener) {
+      stream.add(event);
+    } else if (_events.length < _limit) {
+      _events.add(event);
+    }
+  }
+
+  /// The kept events, oldest first. Nothing is kept afterwards.
+  List<AcpEvent> take() {
+    final events = List<AcpEvent>.of(_events);
+    _events.clear();
+    return events;
+  }
+}
+
 class AcpSession implements AgentSession {
   AcpSession._(this._events);
 

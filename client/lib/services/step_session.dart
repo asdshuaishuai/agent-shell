@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import 'acp_session.dart';
@@ -31,9 +33,18 @@ class StepSession implements AgentSession {
   final WebSocket _socket;
   final StreamController<AcpEvent> _events =
       StreamController<AcpEvent>.broadcast();
+
+  /// What StepCode reported before anything listened to [events].
+  final EarlyEvents _early = EarlyEvents();
+
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
   final Map<String, String> _toolTitles = {};
   StreamSubscription<dynamic>? _subscription;
+
+  /// Opens the socket for [connect]; a test supplies its own other end.
+  @visibleForTesting
+  static Future<WebSocket> Function(String url, Map<String, String> headers)?
+  debugSocketFactory;
 
   String? _sessionId;
   String? _queryId;
@@ -59,17 +70,23 @@ class StepSession implements AgentSession {
   @override
   String get diagnostic => TransportSecurity.redactText(_lastError);
 
+  /// Notices StepCode sent while it was starting, oldest first, such as an MCP
+  /// server that could not start. They arrived before [events] had a
+  /// listener, so the first listener takes them here.
+  List<AcpEvent> takeEarlyEvents() => _early.take();
+
   static Future<StepSession> connect(MiniApp app, {String? target}) async {
     final spec = app.acp;
     if (spec == null || spec.transport != AcpTransportKind.step) {
       throw AcpException(AppStrings.current.t('acp.errorMissingConfig'));
     }
     final url = target ?? spec.target;
-    final socket = await WebSocket.connect(
-      url,
-      // The bridge token rides in a header, never in the saved URL.
-      headers: await BridgeCredentials.headersFor(url, bridge: true),
-    ).timeout(_timeout);
+    // The bridge token rides in a header, never in the saved URL.
+    final headers = await BridgeCredentials.headersFor(url, bridge: true);
+    final socket =
+        await (debugSocketFactory?.call(url, headers) ??
+                WebSocket.connect(url, headers: headers))
+            .timeout(_timeout);
     final session = StepSession._(socket);
     try {
       await session._initialize();
@@ -324,7 +341,7 @@ class StepSession implements AgentSession {
         final message = payload['message']?.toString();
         if (message != null && message.isNotEmpty) {
           _lastError = message;
-          _events.add(AcpNotice(message));
+          _early.deliver(AcpNotice(message), _events);
         }
       case 'extension_error':
         _fail(payload['message']?.toString() ?? 'Step extension error');

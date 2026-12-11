@@ -73,6 +73,7 @@ enum _ItemKind {
   agent,
   thought,
   system,
+  notice,
   tool,
   plan,
   a2ui,
@@ -134,6 +135,9 @@ class _ChatItem {
 
   factory _ChatItem.system(String text) =>
       _ChatItem(kind: _ItemKind.system, text: text);
+
+  factory _ChatItem.notice(String text) =>
+      _ChatItem(kind: _ItemKind.notice, text: text);
 
   factory _ChatItem.error(String text) =>
       _ChatItem(kind: _ItemKind.error, text: text);
@@ -202,6 +206,12 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   bool _pickingWorkspace = false;
   bool _disposed = false;
   bool _connecting = true;
+
+  /// Said in the timeline once a StepCode start has outlasted this. The wait
+  /// is usually an MCP server connecting; see where the timer is started.
+  static const _slowStartAfter = Duration(seconds: 8);
+  Timer? _slowStartTimer;
+  bool _slowStart = false;
   bool _busy = false;
   bool _streaming = false;
   bool _nearBottom = true;
@@ -301,6 +311,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     final epoch = ++_connectEpoch;
     setState(() {
       _connecting = true;
+      _slowStart = false;
       _error = null;
       _authRejected = false;
     });
@@ -396,16 +407,30 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
 
       final AgentSession session;
       final factory = AcpMiniAppPage.debugSessionFactory;
-      if (factory != null) {
-        session = await factory(widget.app, stepTarget);
-      } else if (isStep) {
-        session = await StepSession.connect(widget.app, target: stepTarget);
-      } else {
-        session = await AcpSession.connect(
-          widget.app,
-          target: stepTarget,
-          preferLocal: true,
-        );
+      if (isStep) {
+        // StepCode connects every MCP server in its config before it answers
+        // `initialize`, so one that cannot start shows up only as a long wait.
+        _slowStartTimer?.cancel();
+        _slowStartTimer = Timer(_slowStartAfter, () {
+          if (!mounted || epoch != _connectEpoch) return;
+          setState(() => _slowStart = true);
+        });
+      }
+      try {
+        if (factory != null) {
+          session = await factory(widget.app, stepTarget);
+        } else if (isStep) {
+          session = await StepSession.connect(widget.app, target: stepTarget);
+        } else {
+          session = await AcpSession.connect(
+            widget.app,
+            target: stepTarget,
+            preferLocal: true,
+          );
+        }
+      } finally {
+        _slowStartTimer?.cancel();
+        _slowStartTimer = null;
       }
       if (!mounted || epoch != _connectEpoch) {
         await session.dispose();
@@ -413,8 +438,18 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       }
       _session = session;
       _workspaceSelection = stepSelection;
+      setState(() {
+        _connecting = false;
+        _slowStart = false;
+      });
       _subscription = session.events.listen(_onEvent);
-      setState(() => _connecting = false);
+      if (session case final StepSession step) {
+        // What StepCode reported while it was starting arrived before there
+        // was anything to listen.
+        for (final event in step.takeEarlyEvents()) {
+          _onEvent(event);
+        }
+      }
       final sessionId = session.sessionId;
       if (sessionId != null) _onEvent(AcpConnected(sessionId));
       if (session is StepSession && stepSelection?.sessionId != null) {
@@ -687,7 +722,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
         _streaming = false;
       });
     } else if (event is AcpNotice) {
-      setState(() => _items.add(_ChatItem.system(event.message)));
+      setState(() => _items.add(_ChatItem.notice(event.message)));
     } else if (event is AcpUsage) {
       setState(() => _usage = event);
       if (_demoUsagePending) {
@@ -1010,6 +1045,8 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     _connectEpoch += 1;
     _textFlushTimer?.cancel();
     _textFlushTimer = null;
+    _slowStartTimer?.cancel();
+    _slowStartTimer = null;
     _pendingChunks.clear();
     _pendingApprovalIds.clear();
     unawaited(LiveActivityService.clearApproval());
@@ -1423,14 +1460,28 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
 
   Widget _buildTimeline(bool wide) {
     if (_connecting) {
+      final theme = Theme.of(context);
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(AppStrings.current.t('acp.starting')),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(AppStrings.current.t('acp.starting')),
+              if (_slowStart) ...[
+                const SizedBox(height: 8),
+                Text(
+                  AppStrings.current.t('acp.slowStart'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       );
     }
