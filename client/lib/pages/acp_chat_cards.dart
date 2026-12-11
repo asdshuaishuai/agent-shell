@@ -619,6 +619,9 @@ extension _AcpChatCards on _AcpMiniAppPageState {
         child: Image.memory(
           bytes,
           width: double.infinity,
+          // Cap the decoded bitmap, not just the compressed bytes; a small
+          // compressed image can still decode into a huge texture.
+          cacheWidth: 1400,
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) =>
               _imageDecodeError(image),

@@ -421,7 +421,7 @@ class AgentSidebar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => onSelectTask(workspace, task),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 38),
+                  constraints: const BoxConstraints(minHeight: 44),
                   padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
                   decoration: BoxDecoration(
                     color: selection?.sessionId == task.id
@@ -494,7 +494,7 @@ class _RailButton extends StatelessWidget {
       tooltip: tooltip,
       onPressed: onPressed,
       icon: Icon(icon, size: 18),
-      constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
     );

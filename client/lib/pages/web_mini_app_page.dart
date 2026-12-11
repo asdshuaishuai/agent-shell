@@ -223,6 +223,7 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
   }
 
   void _saveVisitedUrl(String url) {
+    if (!mounted) return;
     final web = widget.app.web;
     if (web == null || web.transport == WebTransportKind.tether) return;
     if (url == 'about:blank' || !_isHttpUrl(url)) return;
@@ -232,6 +233,7 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
   }
 
   Future<bool> _confirmExternal(Uri uri) async {
+    if (!mounted) return false;
     final s = AppStrings.current;
     final opened = await showDialog<bool>(
       context: context,
@@ -516,6 +518,10 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
         sharedCookiesEnabled: false,
         useShouldOverrideUrlLoading: true,
         allowFileAccess: false,
+        allowFileAccessFromFileURLs: false,
+        allowUniversalAccessFromFileURLs: false,
+        javaScriptCanOpenWindowsAutomatically: false,
+        mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
         supportZoom: false,
         allowsBackForwardNavigationGestures: true,
         isInspectable: kDebugMode,
@@ -548,24 +554,33 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
         }
       },
       onLoadStop: (controller, url) async {
+        if (!mounted) return;
         final title = await controller.getTitle();
         if (mounted) {
           setState(() {
             _firstLoad = false;
+            _progress = 100;
             if (title != null && title.isNotEmpty) _title = title;
           });
         }
+        if (!mounted) return;
         if (url != null) _saveVisitedUrl(url.toString());
         await _refreshWebHistory();
+        if (!mounted) return;
         if (!_iconTried && widget.app.iconFile == null && url != null) {
           _iconTried = true;
           unawaited(_resolveIcon(Uri.parse(url.toString())));
         }
       },
       onProgressChanged: (controller, progress) {
-        if (mounted) setState(() => _progress = progress);
+        // The WebView reports roughly every percent; bucket it so a normal
+        // page load does not trigger ~100 rebuilds.
+        final bucket = (progress ~/ 10) * 10;
+        if (!mounted || bucket == _progress) return;
+        setState(() => _progress = bucket);
       },
       onUpdateVisitedHistory: (controller, url, isReload) {
+        if (!mounted) return;
         if (url != null) _saveVisitedUrl(url.toString());
         unawaited(_refreshWebHistory());
       },
@@ -583,6 +598,15 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
           _firstLoad = false;
           _pageError = 'HTTP $status';
         });
+      },
+      onReceivedServerTrustAuthRequest: (controller, challenge) async {
+        // A null sslError means the chain is valid; let the platform use its
+        // default handling. Never let a WebView page bypass a broken chain.
+        final error = challenge.protectionSpace.sslError;
+        if (error == null) return null;
+        return ServerTrustAuthResponse(
+          action: ServerTrustAuthResponseAction.CANCEL,
+        );
       },
       shouldOverrideUrlLoading: (controller, action) async {
         final uri = action.request.url;

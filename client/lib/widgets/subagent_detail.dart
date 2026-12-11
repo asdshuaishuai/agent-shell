@@ -277,6 +277,9 @@ class _CodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    const maxChars = 16000;
+    final clipped = text.length > maxChars;
+    final display = clipped ? '${text.substring(0, maxChars)}\n\n…' : text;
     return Container(
       width: double.infinity,
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -293,7 +296,7 @@ class _CodeBlock extends StatelessWidget {
         key: PageStorageKey<String>('$storageKey-v'),
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
         child: SelectableText(
-          text,
+          display,
           style: theme.textTheme.bodySmall?.copyWith(
             fontFamily: 'monospace',
             fontSize: 11.5,

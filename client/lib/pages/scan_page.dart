@@ -29,6 +29,7 @@ class _ScanPageState extends State<ScanPage>
 
   bool _handled = false;
   bool _switching = false;
+  bool _cameraFailed = false;
 
   @override
   void initState() {
@@ -39,8 +40,18 @@ class _ScanPageState extends State<ScanPage>
     )..repeat();
   }
 
+  void _markCameraFailed() {
+    if (_cameraFailed) return;
+    _cameraFailed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scanLine.stop();
+      setState(() {});
+    });
+  }
+
   void _onDetect(BarcodeCapture capture) {
-    if (_handled || capture.barcodes.isEmpty) return;
+    if (!mounted || _handled || capture.barcodes.isEmpty) return;
     final raw = capture.barcodes.first.rawValue;
     if (raw == null || raw.trim().isEmpty) return;
     _handled = true;
@@ -100,7 +111,10 @@ class _ScanPageState extends State<ScanPage>
               MobileScanner(
                 controller: _controller,
                 onDetect: _onDetect,
-                errorBuilder: (context, error) => _cameraError(error),
+                errorBuilder: (context, error) {
+                  _markCameraFailed();
+                  return _cameraError(error);
+                },
               ),
               IgnorePointer(
                 child: DecoratedBox(
@@ -119,7 +133,8 @@ class _ScanPageState extends State<ScanPage>
                   ),
                 ),
               ),
-              Center(child: _ScanFrame(animation: _scanLine)),
+              if (!_cameraFailed)
+                Center(child: _ScanFrame(animation: _scanLine)),
               // Positioned overlays keep the header pinned to the top even
               // though the Stack expands its children.
               Positioned(
@@ -128,12 +143,13 @@ class _ScanPageState extends State<ScanPage>
                 right: 0,
                 child: SafeArea(bottom: false, child: _header()),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: SafeArea(top: false, child: _hint()),
-              ),
+              if (!_cameraFailed)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SafeArea(top: false, child: _hint()),
+                ),
             ],
           ),
         ),

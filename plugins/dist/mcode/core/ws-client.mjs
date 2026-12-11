@@ -136,6 +136,14 @@ export function connectWebSocket(url, { onText, onClose, timeoutMs = 10000 } = {
 
   socket.on("data", (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
+    if (!upgraded && buffer.length > 64 * 1024) {
+      fail(new Error("websocket handshake response too large"));
+      return;
+    }
+    if (upgraded && buffer.length > MAX_FRAME * 2) {
+      fail(new Error("websocket buffer overflow"));
+      return;
+    }
     if (!upgraded) {
       const end = buffer.indexOf("\r\n\r\n");
       if (end < 0) return;

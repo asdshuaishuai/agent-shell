@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { AcpHost, bindAcpPeer } from "../core/acp-host.mjs";
 import { finalizeWorkspaces, groupSessionsByCwd, pickCatalogCwd } from "../core/catalog.mjs";
-import { envInt, envStr, firstExisting, homeDir } from "../core/env.mjs";
+import { envInt, envStr, existingDir, firstExisting, homeDir } from "../core/env.mjs";
 
 const CATALOG_TTL_MS = 20000;
 const CATALOG_TIMEOUT_MS = 20000;
@@ -53,7 +53,7 @@ export function createMcodeAdapter({ log }) {
   /** session/list from a short-lived process: every session with its cwd. */
   async function listSessions() {
     if (cache && Date.now() - cache.at < CATALOG_TTL_MS) return cache.rows;
-    const host = startHost(resolve(config.cwd));
+    const host = startHost(existingDir(config.cwd));
     try {
       const initialized = await host.request(
         "initialize",
@@ -122,7 +122,22 @@ export function createMcodeAdapter({ log }) {
       let cwd = fallback;
       if (requested) {
         const catalog = await this.workspacesPayload().catch(() => null);
-        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback);
+        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback, {
+          strict: true,
+        });
+      }
+      if (cwd == null) {
+        peer.close({ code: 1013, reason: "workspace is not in the mcode catalog" });
+        return;
+      }
+      if (peer.closed) return;
+      if (live.size >= config.maxHosts) {
+        peer.close({
+          code: 1013,
+          reason:
+            "bridge is running " + config.maxHosts + " mcode processes; close another workspace",
+        });
+        return;
       }
       const host = startHost(cwd);
       live.add(host);

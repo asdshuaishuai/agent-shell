@@ -1,16 +1,22 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isIPv6 } from "node:net";
 
 import { envFlag, envStr, homeDir } from "./env.mjs";
 
 export const TOKEN_FILE = "bridge-token";
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
+const LOOPBACK_NAMES = new Set([
+  "127.0.0.1",
+  "localhost",
+  canonicalV6("::1"),
+  canonicalV6("::ffff:127.0.0.1"),
+]);
 
 /** True for addresses that never leave the machine. */
 export function isLoopbackHost(host) {
-  return LOOPBACK_HOSTS.has(String(host ?? "").toLowerCase());
+  return LOOPBACK_NAMES.has(hostOnly(host));
 }
 
 /**
@@ -63,11 +69,31 @@ function tokenFrom(url, request) {
   return url.searchParams.get("token") ?? "";
 }
 
+/**
+ * The host a request claims to talk to, without the port and in one spelling.
+ * `[::1]:8790`, `[0:0:0:0:0:0:0:1]:8790` and `[::1%lo0]:8790` are the same
+ * loopback address and have to compare equal to it.
+ */
 function hostOnly(value) {
-  return String(value ?? "")
-    .replace(/^\[|\]$/g, "")
-    .replace(/:\d+$/, "")
-    .toLowerCase();
+  let text = String(value ?? "").trim().toLowerCase();
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(text);
+  if (bracketed) text = bracketed[1];
+  else if (!isIPv6(text)) text = text.replace(/:\d+$/, "");
+  text = text.split("%")[0];
+  return canonicalV6(text) ?? text;
+}
+
+function canonicalV6(text) {
+  if (text.includes(":") && isIPv6(text.split("%")[0])) {
+    const halves = text.split("::");
+    const head = halves[0] ? halves[0].split(":") : [];
+    const tail = halves.length > 1 && halves[1] ? halves[1].split(":") : [];
+    const missing = 8 - head.length - tail.length;
+    return [...head, ...Array(Math.max(0, missing)).fill("0"), ...tail]
+      .map((group) => group.replace(/^0+(?=.)/, ""))
+      .join(":");
+  }
+  return null;
 }
 
 /**
@@ -98,7 +124,7 @@ export function createAuth({ stateDir, host, log } = {}) {
     }
     if (loopback) {
       const requestedHost = hostOnly(headerValue(headers, "host"));
-      if (requestedHost && !LOOPBACK_HOSTS.has(requestedHost)) {
+      if (requestedHost && !LOOPBACK_NAMES.has(requestedHost)) {
         return { ok: false, status: 403, error: "loopback bridge received a non-local host" };
       }
     }
@@ -131,13 +157,24 @@ export function redactUrl(value) {
     const url = new URL(String(value));
     if (url.username) url.username = "***";
     if (url.password) url.password = "***";
-    for (const key of ["token", "key", "secret", "code", "password", "authorization"]) {
+    for (const key of [
+      "token",
+      "key",
+      "secret",
+      "code",
+      "password",
+      "authorization",
+      "api_key",
+      "apikey",
+      "access_token",
+      "refresh_token",
+    ]) {
       if (url.searchParams.has(key)) url.searchParams.set(key, "***");
     }
     return url.toString();
   } catch {
     return String(value).replace(
-      /([?&](?:token|key|secret|code|password|authorization)=)[^&\s]+/gi,
+      /([?&](?:token|key|secret|code|password|authorization|api_key|apikey|access_token|refresh_token)=)[^&\s]+/gi,
       "$1***",
     );
   }

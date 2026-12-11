@@ -4,12 +4,23 @@
  * Every host that can load an MCP server (StepCode, ZCode, MiniMax Code) gets
  * the same stdio JSON-RPC loop; a plugin only declares its tools.
  */
+import { readLines } from "./lines.mjs";
+import { redactText } from "./redact.mjs";
 export function startMcpServer({ name, version, tools = [] }) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
   function send(message) {
-    process.stdout.write(JSON.stringify(message) + "\n");
+    try {
+      process.stdout.write(JSON.stringify(message) + "\n");
+    } catch {
+      // The host closed stdout; there is nobody left to answer.
+    }
   }
+
+  // A host that exits can close stdout while a reply is still being written.
+  process.stdout.on("error", (error) => {
+    if (error?.code === "EPIPE") process.exit(0);
+  });
 
   function reply(id, result) {
     send({ jsonrpc: "2.0", id, result });
@@ -55,36 +66,22 @@ export function startMcpServer({ name, version, tools = [] }) {
         const text = await tool.handler(message?.params?.arguments ?? {});
         reply(id, { content: [{ type: "text", text }] });
       } catch (error) {
-        reply(id, { content: [{ type: "text", text: String(error) }], isError: true });
+        // A failure text reaches the agent's transcript; keep it free of
+        // credentials the underlying client may have printed.
+        reply(id, { content: [{ type: "text", text: redactText(error) }], isError: true });
       }
       return;
     }
     if (id !== undefined) replyError(id, -32601, "Unknown method: " + method);
   }
 
-  const MAX_LINE = 4 * 1024 * 1024;
-  let input = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk) => {
-    input += chunk;
-    if (input.length > MAX_LINE && input.indexOf("\n") < 0) {
-      // Unterminated line: drop it instead of growing without bound.
-      input = "";
+  readLines(process.stdin, (line) => {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
       return;
     }
-    let newline;
-    while ((newline = input.indexOf("\n")) >= 0) {
-      const line = input.slice(0, newline).trim();
-      input = input.slice(newline + 1);
-      if (!line) continue;
-      if (line.length > MAX_LINE) continue;
-      let message;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      void handle(message);
-    }
+    void handle(message);
   });
 }

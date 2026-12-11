@@ -130,7 +130,22 @@ export function createCodexAdapter({ log, stateDir }) {
       let cwd = fallback;
       if (requested) {
         const catalog = await this.workspacesPayload().catch(() => null);
-        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback);
+        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback, {
+          strict: true,
+        });
+      }
+      if (cwd == null) {
+        peer.close({ code: 1013, reason: "workspace is not in the Codex catalog" });
+        return;
+      }
+      if (peer.closed) return;
+      if (live.size >= config.maxHosts) {
+        peer.close({
+          code: 1013,
+          reason:
+            "bridge is running " + config.maxHosts + " Codex processes; close another workspace",
+        });
+        return;
       }
       const host = startHost(cwd);
       live.add(host);

@@ -286,50 +286,62 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
         body: s.t('workspace.noLogsHint'),
       );
     }
-    final children = <Widget>[];
-    if (subagents.isNotEmpty) {
-      children.add(
-        _PanelSectionHeader(
-          label: s.t('subagent.list'),
-          count: subagents.length,
-        ),
-      );
-      for (final subagent in subagents) {
-        children.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _SubagentCard(
-              key: ValueKey(
-                'subagent-${subagent.id}-${widget.focusedSubagentId == subagent.id}',
-              ),
-              subagent: subagent,
-              initiallyExpanded: widget.focusedSubagentId == subagent.id,
-            ),
-          ),
-        );
-      }
-      if (operations.isNotEmpty) children.add(const SizedBox(height: 10));
-    }
-    if (operations.isNotEmpty) {
-      children.add(
-        _PanelSectionHeader(
-          label: s.t('workspace.logs'),
-          count: operations.length,
-        ),
-      );
-      for (final operation in operations) {
-        children.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _operationTile(context, operation),
-          ),
-        );
-      }
-    }
-    return ListView(
+    final hasSubagents = subagents.isNotEmpty;
+    final hasOperations = operations.isNotEmpty;
+    final count =
+        (hasSubagents ? 1 + subagents.length : 0) +
+        (hasSubagents && hasOperations ? 1 : 0) +
+        (hasOperations ? 1 + operations.length : 0);
+    return ListView.builder(
       key: const PageStorageKey<String>('workspace-logs'),
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 26),
-      children: children,
+      itemCount: count,
+      itemBuilder: (context, index) {
+        var cursor = index;
+        if (hasSubagents) {
+          if (cursor == 0) {
+            return _PanelSectionHeader(
+              label: s.t('subagent.list'),
+              count: subagents.length,
+            );
+          }
+          cursor -= 1;
+          if (cursor < subagents.length) {
+            final subagent = subagents[cursor];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _SubagentCard(
+                key: ValueKey(
+                  'subagent-${subagent.id}-${widget.focusedSubagentId == subagent.id}',
+                ),
+                subagent: subagent,
+                initiallyExpanded: widget.focusedSubagentId == subagent.id,
+              ),
+            );
+          }
+          cursor -= subagents.length;
+          if (hasOperations) {
+            if (cursor == 0) return const SizedBox(height: 10);
+            cursor -= 1;
+          }
+        }
+        if (hasOperations) {
+          if (cursor == 0) {
+            return _PanelSectionHeader(
+              label: s.t('workspace.logs'),
+              count: operations.length,
+            );
+          }
+          cursor -= 1;
+          if (cursor >= 0 && cursor < operations.length) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _operationTile(context, operations[cursor]),
+            );
+          }
+        }
+        return const SizedBox.shrink();
+      },
     );
   }
 

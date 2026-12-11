@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 export const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const DEFAULT_MAX_FRAME = 16 * 1024 * 1024;
 
+// A slow client can send a large frame one byte at a time. Keep the number of
+// buffered chunks bounded so the parser cannot be turned into a memory sink.
+// The byte bound below is the real limit; this only caps per-chunk overhead
+// and sits high enough that a full 16 MiB frame in 2 KiB reads still passes.
+const MAX_BUFFERED_CHUNKS = 8192;
+
 export function encodeFrame(opcode, payload) {
   const length = payload.length;
   let header;
@@ -50,6 +56,11 @@ export function handshakeResponse(key) {
  *
  * The bridge only needs text frames, ping/pong and close; binary frames are
  * ignored. Fragmented text messages are reassembled.
+ *
+ * Incoming bytes are kept as a list of chunks until a complete frame is
+ * available. Concatenating on every `data` event is quadratic for a large
+ * frame delivered in small pieces, which a loopback client can exploit to
+ * stall the whole hub.
  */
 export class WsPeer {
   constructor(socket, { onText, onClose, debug = false, label = "", maxFrame = DEFAULT_MAX_FRAME } = {}) {
@@ -59,7 +70,8 @@ export class WsPeer {
     this.debug = debug;
     this.label = label;
     this.maxFrame = maxFrame;
-    this.buffer = Buffer.alloc(0);
+    this.chunks = [];
+    this.buffered = 0;
     this.fragments = [];
     this.fragmentBytes = 0;
     this.closed = false;
@@ -70,59 +82,120 @@ export class WsPeer {
   }
 
   #onData(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    if (this.buffer.length > this.maxFrame * 2) {
+    if (this.closed) return;
+    this.chunks.push(chunk);
+    this.buffered += chunk.length;
+    if (this.buffered > this.maxFrame * 2 || this.chunks.length > MAX_BUFFERED_CHUNKS) {
       this.close({ code: 1009, reason: "frame buffer overflow" });
       return;
     }
-    while (this.buffer.length >= 2) {
-      const first = this.buffer[0];
-      const second = this.buffer[1];
+    this.#drain();
+  }
+
+  /** Reads `count` bytes from the front without consuming them. */
+  #peek(count) {
+    const out = Buffer.allocUnsafe(count);
+    let copied = 0;
+    for (const chunk of this.chunks) {
+      const need = count - copied;
+      if (chunk.length <= need) {
+        chunk.copy(out, copied);
+        copied += chunk.length;
+        if (copied === count) break;
+      } else {
+        chunk.copy(out, copied, 0, need);
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** Consumes exactly `count` bytes. Caller checks `buffered >= count`. */
+  #take(count) {
+    const out = Buffer.allocUnsafe(count);
+    let copied = 0;
+    while (copied < count && this.chunks.length > 0) {
+      const chunk = this.chunks[0];
+      const need = count - copied;
+      if (chunk.length <= need) {
+        chunk.copy(out, copied);
+        copied += chunk.length;
+        this.chunks.shift();
+      } else {
+        chunk.copy(out, copied, 0, need);
+        copied += need;
+        this.chunks[0] = chunk.subarray(need);
+      }
+    }
+    this.buffered -= copied;
+    return out;
+  }
+
+  #drain() {
+    while (!this.closed) {
+      if (this.buffered < 2) return;
+      let header = this.#peek(2);
+      const first = header[0];
+      const second = header[1];
       const fin = (first & 0x80) !== 0;
       const opcode = first & 0x0f;
       const masked = (second & 0x80) !== 0;
       let length = second & 0x7f;
       let offset = 2;
 
+      if ((first & 0x70) !== 0) {
+        this.close({ code: 1002, reason: "reserved bits set" });
+        return;
+      }
       if (length === 126) {
-        if (this.buffer.length < 4) return;
-        length = this.buffer.readUInt16BE(2);
+        if (this.buffered < 4) return;
+        header = this.#peek(4);
+        length = header.readUInt16BE(2);
         offset = 4;
       } else if (length === 127) {
-        if (this.buffer.length < 10) return;
-        const big = this.buffer.readBigUInt64BE(2);
+        if (this.buffered < 10) return;
+        header = this.#peek(10);
+        const big = header.readBigUInt64BE(2);
         if (big > BigInt(this.maxFrame)) {
-          this.close();
+          this.close({ code: 1009, reason: "frame too large" });
           return;
         }
         length = Number(big);
         offset = 10;
       }
       if (length > this.maxFrame) {
-        this.close();
+        this.close({ code: 1009, reason: "frame too large" });
         return;
       }
+      if (masked) offset += 4;
+      const total = offset + length;
+      if (this.buffered < total) return;
 
-      let mask = null;
+      const frame = this.#take(total);
+      let payload = frame.subarray(offset, total);
       if (masked) {
-        if (this.buffer.length < offset + 4) return;
-        mask = this.buffer.subarray(offset, offset + 4);
-        offset += 4;
-      }
-      if (this.buffer.length < offset + length) return;
-
-      let payload = this.buffer.subarray(offset, offset + length);
-      this.buffer = this.buffer.subarray(offset + length);
-      if (mask) {
+        const mask = frame.subarray(offset - 4, offset);
         const unmasked = Buffer.allocUnsafe(length);
-        for (let i = 0; i < length; i += 1) unmasked[i] = payload[i] ^ mask[i % 4];
+        for (let i = 0; i < length; i += 1) {
+          unmasked[i] = payload[i] ^ mask[i & 3];
+        }
         payload = unmasked;
       }
-      this.#frame(fin, opcode, payload);
+      this.#frame(fin, opcode, masked, payload);
     }
   }
 
-  #frame(fin, opcode, payload) {
+  #frame(fin, opcode, masked, payload) {
+    const control = (opcode & 0x08) !== 0;
+    if (control && (!fin || payload.length > 125)) {
+      this.close({ code: 1002, reason: "invalid control frame" });
+      return;
+    }
+    if (!masked) {
+      // RFC 6455: client-to-server frames must be masked.
+      this.close({ code: 1002, reason: "client frames must be masked" });
+      return;
+    }
     if (opcode === 0x8) {
       this.close();
       return;
@@ -132,7 +205,18 @@ export class WsPeer {
       return;
     }
     if (opcode === 0xa) return;
-    if (opcode !== 0x1 && opcode !== 0x0) return;
+    if (opcode !== 0x1 && opcode !== 0x0) {
+      this.close({ code: 1002, reason: "unsupported opcode" });
+      return;
+    }
+    if (opcode === 0x0 && this.fragments.length === 0) {
+      this.close({ code: 1002, reason: "unexpected continuation frame" });
+      return;
+    }
+    if (opcode === 0x1 && this.fragments.length > 0) {
+      this.close({ code: 1002, reason: "interleaved text message" });
+      return;
+    }
 
     if (opcode === 0x1) {
       this.fragments = [payload];
@@ -149,9 +233,16 @@ export class WsPeer {
     }
     if (!fin) return;
 
-    const text = Buffer.concat(this.fragments).toString("utf8");
+    const bytes = Buffer.concat(this.fragments);
     this.fragments = [];
     this.fragmentBytes = 0;
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      this.close({ code: 1007, reason: "invalid utf-8" });
+      return;
+    }
     if (this.debug) {
       // Never log frame bodies: they contain prompts, paths and tool output.
       process.stderr.write(`[agent-shell] ws text ${text.length} bytes\n`);
@@ -190,6 +281,10 @@ export class WsPeer {
   #closed() {
     if (this.closed) return;
     this.closed = true;
+    this.chunks = [];
+    this.buffered = 0;
+    this.fragments = [];
+    this.fragmentBytes = 0;
     this.onClose?.();
   }
 }

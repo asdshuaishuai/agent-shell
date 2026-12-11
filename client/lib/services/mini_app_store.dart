@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ class MiniAppStore extends ChangeNotifier {
 
   final List<MiniApp> _apps = [];
   bool _loaded = false;
+  Timer? _lastUrlTimer;
+  bool _lastUrlDirty = false;
 
   List<MiniApp> get apps => List.unmodifiable(_apps);
   bool get isLoaded => _loaded;
@@ -88,13 +91,51 @@ class MiniAppStore extends ChangeNotifier {
     await _persist();
   }
 
+  /// Persists the last visited URL without rebuilding the home list: nothing
+  /// on the home screen renders `lastUrl`, and a WebView can navigate many
+  /// times per minute. The disk write waits for [lastUrlWriteDelay]; call
+  /// [flush] when the app is about to leave the foreground.
+  static const lastUrlWriteDelay = Duration(milliseconds: 500);
+
   Future<void> saveLastUrl(MiniApp app, String url) async {
-    final web = app.web;
+    final index = _apps.indexWhere((item) => item.id == app.id);
+    if (index == -1) return;
+    // The caller may hold a copy from before the app was edited; extend the
+    // stored spec instead of the one it passed in.
+    final web = _apps[index].web;
     if (web == null || web.lastUrl == url) return;
-    await updateWeb(app, web.copyWith(lastUrl: url));
+    _apps[index] = _apps[index].copyWith(web: web.copyWith(lastUrl: url));
+    _lastUrlDirty = true;
+    _lastUrlTimer?.cancel();
+    _lastUrlTimer = Timer(lastUrlWriteDelay, () {
+      _lastUrlTimer = null;
+      unawaited(_persist());
+    });
+  }
+
+  /// Writes a pending last-URL change now. iOS can suspend the process right
+  /// after a navigation, so this runs on [AppLifecycleState.paused] and when
+  /// the store is disposed.
+  Future<void> flush() async {
+    if (!_lastUrlDirty) return;
+    await _persist();
+  }
+
+  @override
+  void dispose() {
+    _lastUrlTimer?.cancel();
+    _lastUrlTimer = null;
+    // Nothing listens any more, but the write still has to reach disk.
+    unawaited(_lastUrlDirty ? _persist() : Future<void>.value());
+    super.dispose();
   }
 
   Future<void> _persist() async {
+    // Every write serialises the whole list, so it also covers a pending
+    // last-URL change.
+    _lastUrlTimer?.cancel();
+    _lastUrlTimer = null;
+    _lastUrlDirty = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _storageKey,

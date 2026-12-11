@@ -176,31 +176,39 @@ class _WorkspacePickerSheetState extends State<_WorkspacePickerSheet> {
   Widget _taskList(BuildContext context, AgentWorkspaceInfo workspace) {
     final theme = Theme.of(context);
     final sessions = workspace.sessions;
-    return ListView(
+    final taskStart = sessions.isNotEmpty ? 2 : 1;
+    final count =
+        1 +
+        (sessions.isNotEmpty ? 1 : 0) +
+        sessions.length +
+        (sessions.isEmpty ? 1 : 0);
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
-      children: [
-        ListTile(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          leading: _Glyph(icon: Icons.add_rounded, color: AppColors.violet),
-          title: Text(AppStrings.current.t('workspace.newSession')),
-          subtitle: Text(
-            workspace.cwd,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-          onTap: () => _select(
-            WorkspaceSelection(
-              cwd: workspace.cwd,
-              workspaceName: workspace.name,
+      itemCount: count,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
             ),
-          ),
-        ),
-        if (sessions.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Padding(
+            leading: _Glyph(icon: Icons.add_rounded, color: AppColors.violet),
+            title: Text(AppStrings.current.t('workspace.newSession')),
+            subtitle: Text(
+              workspace.cwd,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+            onTap: () => _select(
+              WorkspaceSelection(
+                cwd: workspace.cwd,
+                workspaceName: workspace.name,
+              ),
+            ),
+          );
+        }
+        if (sessions.isNotEmpty && index == 1) {
+          return Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Text(
               AppStrings.current.t('workspace.recentTasks'),
@@ -209,10 +217,23 @@ class _WorkspacePickerSheetState extends State<_WorkspacePickerSheet> {
                 letterSpacing: 0.4,
               ),
             ),
-          ),
-        ],
-        for (final task in sessions)
-          ListTile(
+          );
+        }
+        if (sessions.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+            child: Text(
+              AppStrings.current.t('workspace.noSessions'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+              ),
+            ),
+          );
+        }
+        final task = sessions[index - taskStart];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: ListTile(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -251,17 +272,8 @@ class _WorkspacePickerSheetState extends State<_WorkspacePickerSheet> {
               ),
             ),
           ),
-        if (sessions.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-            child: Text(
-              AppStrings.current.t('workspace.noSessions'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            ),
-          ),
-      ],
+        );
+      },
     );
   }
 

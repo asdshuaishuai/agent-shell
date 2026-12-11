@@ -33,7 +33,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const _maxCachedWebApps = 3;
   static const _previewConnectSheet = bool.fromEnvironment(
     'INITIAL_CONNECT_SHEET',
@@ -47,11 +47,30 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_store.load().then((_) => _backfillIcons()));
     if (_previewConnectSheet) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showConnectSheet();
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _store.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The last visited URL is written on a short debounce; iOS may suspend
+    // the process before it fires.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_store.flush());
     }
   }
 
@@ -77,7 +96,14 @@ class _HomePageState extends State<HomePage> {
         if (index == -1) {
           _openWebApps.add(app);
           while (_openWebApps.length > _maxCachedWebApps) {
-            _openWebApps.removeAt(0);
+            // Prefer evicting a plain web app: a Tether mini app owns a live
+            // proxy and dropping it silently would kill a remote session.
+            final disposable = _openWebApps.indexWhere(
+              (item) =>
+                  item.id != app.id &&
+                  item.web?.transport != WebTransportKind.tether,
+            );
+            _openWebApps.removeAt(disposable >= 0 ? disposable : 0);
           }
         } else {
           _openWebApps[index] = app;
@@ -252,10 +278,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _confirmAcp(String target, bool websocket, String? name) async {
+    final uri = Uri.tryParse(target);
+    final scheme = uri?.scheme.toLowerCase();
+    final valid =
+        uri != null &&
+        uri.host.isNotEmpty &&
+        (websocket
+            ? (scheme == 'ws' || scheme == 'wss')
+            : (scheme == 'http' || scheme == 'https'));
+    if (!valid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.current.t(
+              websocket ? 'addAcp.invalid' : 'addWeb.urlInvalid',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     if (!await confirmPlaintextTransport(context, target)) return;
     if (!mounted) return;
-    final uri = Uri.tryParse(target);
-    final fallback = uri?.host.isNotEmpty == true ? uri!.host : 'Agent';
+    final fallback = uri.host.isNotEmpty ? uri.host : 'Agent';
     final appName = _cleanName(name) ?? fallback;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -562,6 +608,11 @@ class _HomePageState extends State<HomePage> {
                 return const Center(child: CircularProgressIndicator());
               }
               final apps = _store.apps;
+              // HomePage is const, so the tree above this builder never
+              // rebuilds on a language change. This lookup is what registers
+              // the list as a dependent of the locale scope; the rows below
+              // read the global AppStrings when the builder re-runs.
+              LocaleScope.of(context);
               return Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 760),
@@ -582,39 +633,9 @@ class _HomePageState extends State<HomePage> {
                       if (apps.isEmpty)
                         _emptyCard(context)
                       else
-                        for (final app in apps)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Dismissible(
-                              key: ValueKey('mini-app-${app.id}'),
-                              direction: DismissDirection.endToStart,
-                              background: const _DeleteSwipeBackground(),
-                              confirmDismiss: (_) async {
-                                unawaited(Haptics.warn());
-                                return true;
-                              },
-                              onDismissed: (_) =>
-                                  unawaited(_removeWithUndo(app)),
-                              child: MiniAppCard(
-                                app: app,
-                                onTap: () => _open(app),
-                                onLongPress: () => _showAppActions(app),
-                                onRename: () => _rename(app),
-                                onDelete: () => _delete(app),
-                              ),
-                            ),
-                          ),
+                        for (final app in apps) _miniAppTile(app),
                       const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: _showLicenses,
-                          icon: const Icon(Icons.article_outlined, size: 18),
-                          label: Text(
-                            AppStrings.current.t('home.openSourceLicenses'),
-                          ),
-                        ),
-                      ),
+                      _licenseButton(),
                     ],
                   ),
                 ),
@@ -705,6 +726,40 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _miniAppTile(MiniApp app) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Dismissible(
+        key: ValueKey('mini-app-${app.id}'),
+        direction: DismissDirection.endToStart,
+        background: const _DeleteSwipeBackground(),
+        confirmDismiss: (_) async {
+          unawaited(Haptics.warn());
+          return true;
+        },
+        onDismissed: (_) => unawaited(_removeWithUndo(app)),
+        child: MiniAppCard(
+          app: app,
+          onTap: () => _open(app),
+          onLongPress: () => _showAppActions(app),
+          onRename: () => _rename(app),
+          onDelete: () => _delete(app),
+        ),
+      ),
+    );
+  }
+
+  Widget _licenseButton() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: _showLicenses,
+        icon: const Icon(Icons.article_outlined, size: 18),
+        label: Text(AppStrings.current.t('home.openSourceLicenses')),
+      ),
     );
   }
 

@@ -1,6 +1,7 @@
 import { startHub } from "./hub.mjs";
 import { connectHub } from "./link.mjs";
 import { createLogger } from "./log.mjs";
+import { redactText } from "./redact.mjs";
 
 /**
  * What every plugin entry calls: make this agent reachable on the shared port.
@@ -25,8 +26,9 @@ export async function serveAgent({
     typeof source === "function"
       ? source
       : (message) => {
-          if (typeof source.info === "function") source.info(message);
-          else if (typeof source.error === "function") source.error(message);
+          const line = redactText(message);
+          if (typeof source.info === "function") source.info(line);
+          else if (typeof source.error === "function") source.error(line);
         };
   let hub = null;
   let link = null;

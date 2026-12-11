@@ -9,6 +9,8 @@ import { Host, HostPool } from "../core/pool.mjs";
 
 const MAX_FRAME = 8 * 1024 * 1024;
 const SESSION_READ_BYTES = 96 * 1024;
+const MAX_SESSION_META = 500;
+const BUSY_TIMEOUT_MS = 10 * 60 * 1000;
 
 function resolveStepBin(env) {
   if (env.AGENT_SHELL_STEP_BIN) return env.AGENT_SHELL_STEP_BIN;
@@ -85,6 +87,10 @@ async function readSessionMeta(file) {
   }
 
   sessionMetaCache.set(file, { mtimeMs: info.mtimeMs, size: info.size, meta });
+  if (sessionMetaCache.size > MAX_SESSION_META) {
+    const oldest = sessionMetaCache.keys().next().value;
+    if (oldest !== undefined) sessionMetaCache.delete(oldest);
+  }
   return meta;
 }
 
@@ -145,7 +151,9 @@ class StepHost extends Host {
     this.cwd = cwd;
     this.session = session || null;
     this.child = null;
-    this.stdout = Buffer.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutLength = 0;
+    this.busyTimer = null;
   }
 
   get pid() {
@@ -177,12 +185,17 @@ class StepHost extends Host {
     }
     this.log(`host ${this.cwd}${this.session ? ` (${this.session})` : ""} -> ${this.config.stepBin} pid ${this.child.pid}`);
 
+    // A write that lands after the process went away surfaces as an error
+    // event on the pipe; unlistened, it would crash the whole plugin.
+    this.child.stdin.on("error", () => this.close("stdin closed", { notifyPeers: true }));
     this.child.stdout.on("data", (chunk) => this.#fromAgent(chunk));
+    this.child.stdout.on("error", () => this.close("stdout closed", { notifyPeers: true }));
     this.child.stderr.on("data", (chunk) => {
-      for (const line of chunk.toString("utf8").split("\n")) {
-        if (line.trim()) this.log(`step: ${line.trim()}`);
+      for (const line of chunk.toString().split("\n")) {
+        if (line.trim()) this.log(`step: ${line.trim().slice(0, 400)}`);
       }
     });
+    this.child.stderr.on("error", () => {});
     this.child.on("error", (error) => {
       this.log(`step error: ${error}`);
       this.close("host error", { notifyPeers: true });
@@ -198,7 +211,7 @@ class StepHost extends Host {
     try {
       const frame = JSON.parse(text);
       if (frame?.kind === "request" && frame?.method === "query.start") {
-        this.busy = true;
+        this.#markBusy();
       }
     } catch {
       // Forwarding is the parser's job; a bad frame is reported by the SDK.
@@ -206,7 +219,10 @@ class StepHost extends Host {
     const child = this.child;
     if (!child || this.closed) return;
     const body = Buffer.from(text, "utf8");
-    if (body.length > MAX_FRAME) return;
+    if (body.length > MAX_FRAME || child.stdin.writableLength > 4 * 1024 * 1024) {
+      peer.close({ code: 1009, reason: "step frame too large" });
+      return;
+    }
     const header = Buffer.alloc(4);
     header.writeUInt32BE(body.length, 0);
     try {
@@ -217,27 +233,103 @@ class StepHost extends Host {
     }
   }
 
+  #markBusy() {
+    this.busy = true;
+    if (this.busyTimer) clearTimeout(this.busyTimer);
+    this.busyTimer = setTimeout(() => {
+      this.busyTimer = null;
+      // A turn can error without emitting a result. Clearing the flag only
+      // affects idle/eviction once the client is gone; it never starts a turn.
+      this.busy = false;
+    }, BUSY_TIMEOUT_MS);
+    this.busyTimer.unref?.();
+  }
+
+  #clearBusy() {
+    this.busy = false;
+    if (this.busyTimer) {
+      clearTimeout(this.busyTimer);
+      this.busyTimer = null;
+    }
+  }
+
+  #peekBytes(count) {
+    const out = Buffer.allocUnsafe(count);
+    let copied = 0;
+    for (const chunk of this.stdoutChunks) {
+      const need = count - copied;
+      if (chunk.length <= need) {
+        chunk.copy(out, copied);
+        copied += chunk.length;
+        if (copied === count) break;
+      } else {
+        chunk.copy(out, copied, 0, need);
+        break;
+      }
+    }
+    return out;
+  }
+
+  #takeBytes(count) {
+    const out = Buffer.allocUnsafe(count);
+    let copied = 0;
+    while (copied < count && this.stdoutChunks.length > 0) {
+      const chunk = this.stdoutChunks[0];
+      const need = count - copied;
+      if (chunk.length <= need) {
+        chunk.copy(out, copied);
+        copied += chunk.length;
+        this.stdoutChunks.shift();
+      } else {
+        chunk.copy(out, copied, 0, need);
+        copied += need;
+        this.stdoutChunks[0] = chunk.subarray(need);
+      }
+    }
+    this.stdoutLength -= copied;
+    return out;
+  }
+
   #fromAgent(chunk) {
-    this.stdout = Buffer.concat([this.stdout, chunk]);
-    while (this.stdout.length >= 4) {
-      const length = this.stdout.readUInt32BE(0);
+    this.stdoutChunks.push(chunk);
+    this.stdoutLength += chunk.length;
+    if (this.stdoutLength > MAX_FRAME * 2) {
+      this.stdoutChunks = [];
+      this.stdoutLength = 0;
+      this.close("stdout overflow");
+      return;
+    }
+    if (this.stdoutChunks.length > 1024) {
+      this.stdoutChunks = [Buffer.concat(this.stdoutChunks)];
+    }
+    while (this.stdoutLength >= 4) {
+      const length = this.#peekBytes(4).readUInt32BE(0);
       if (length < 2 || length > MAX_FRAME) {
         this.log(`invalid step frame: ${length}`);
+        this.stdoutChunks = [];
+        this.stdoutLength = 0;
         this.close("bad frame");
         return;
       }
-      if (this.stdout.length < 4 + length) return;
-      const body = this.stdout.subarray(4, 4 + length);
-      this.stdout = this.stdout.subarray(4 + length);
+      if (this.stdoutLength < 4 + length) return;
+      const frame = this.#takeBytes(4 + length);
+      const body = frame.subarray(4);
       const text = body.toString("utf8");
       try {
-        const frame = JSON.parse(text);
+        const parsed = JSON.parse(text);
         if (
-          frame?.kind === "event" &&
-          frame?.method === "query.message" &&
-          frame?.payload?.message?.type === "result"
+          parsed?.kind === "event" &&
+          (parsed?.method === "extension_error" ||
+            (parsed?.method === "status" && parsed?.payload?.status === "error"))
         ) {
-          this.busy = false;
+          this.#clearBusy();
+        }
+        if (
+          parsed?.kind === "event" &&
+          parsed?.method === "query.message" &&
+          parsed?.payload?.message?.type === "result"
+        ) {
+          this.#clearBusy();
         }
       } catch {
         // Not JSON? Forward it so the client can surface the problem.
@@ -248,6 +340,7 @@ class StepHost extends Host {
 
   close(reason, options) {
     if (this.closed) return;
+    this.#clearBusy();
     const child = this.child;
     if (child) {
       try {
@@ -255,9 +348,16 @@ class StepHost extends Host {
       } catch {
         // Already closed.
       }
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already gone.
+      }
       const pid = child.pid;
       setTimeout(() => {
-        if (pid == null) return;
+        // A pid that has already been handed to a new process must not be
+        // signalled.
+        if (pid == null || child.exitCode !== null || child.signalCode !== null) return;
         try {
           process.kill(pid, "SIGKILL");
         } catch {
@@ -295,12 +395,19 @@ export function createStepAdapter({ log }) {
     // Session ids reach `step --resume`; keep them to a conservative charset so
     // a crafted value cannot be parsed as another CLI flag.
     const session =
-      rawSession && /^[A-Za-z0-9._:-]{1,200}$/.test(rawSession) ? rawSession : null;
-    if (!rawCwd) return { cwd: config.cwd, session };
+      rawSession &&
+      /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(rawSession) &&
+      rawSession !== "." &&
+      rawSession !== ".."
+        ? rawSession
+        : null;
+    if (!rawCwd) return { cwd: config.cwd, session, key: `${config.cwd}\u0000${session || ""}` };
     if (!isAbsolute(rawCwd)) return null;
     const workspaces = await listWorkspaces(config).catch(() => []);
     const match = workspaces.find((workspace) => resolve(workspace.cwd) === resolve(rawCwd));
-    return match ? { cwd: match.cwd, session } : null;
+    return match
+      ? { cwd: match.cwd, session, key: `${match.cwd}\u0000${session || ""}` }
+      : null;
   }
 
   return {

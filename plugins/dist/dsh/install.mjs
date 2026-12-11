@@ -11,7 +11,15 @@
  *   node install.mjs --profile acp --uninstall
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +37,10 @@ const uninstall = process.argv.includes("--uninstall");
 const manual = process.argv.includes("--manual");
 const dshBin = process.env.DSH_BIN || "dsh";
 const dshHome = process.env.DSH_HOME || join(homedir(), ".dsh");
+if (!/^[A-Za-z0-9._-]{1,64}$/.test(profile) || profile === "." || profile === "..") {
+  process.stderr.write("invalid profile name: " + JSON.stringify(profile) + "\n");
+  process.exit(2);
+}
 const profileDir = join(dshHome, "profiles", profile);
 const manifestPath = join(profileDir, "package.json");
 
@@ -43,13 +55,24 @@ function editBundles(edit) {
     process.stderr.write("no profile manifest at " + manifestPath + "; boot the profile once first\n");
     process.exit(1);
   }
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (error) {
+    process.stderr.write("could not read profile manifest at " + manifestPath + ": " + error + "\n");
+    process.exit(1);
+  }
   const profileManifest = (manifest.dsh ??= {}).profile ??= {};
   profileManifest.bundles ??= [];
   const before = profileManifest.bundles.join(",");
   profileManifest.bundles = edit(profileManifest.bundles);
   if (profileManifest.bundles.join(",") === before) return;
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  const temporary = manifestPath + ".tmp-" + process.pid;
+  writeFileSync(temporary, JSON.stringify(manifest, null, 2) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  renameSync(temporary, manifestPath);
 }
 
 function link() {

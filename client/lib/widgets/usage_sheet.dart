@@ -32,57 +32,59 @@ Future<void> showUsageSheet(
       top: false,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.data_usage_rounded, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      s.t('usage.title'),
-                      style: Theme.of(sheetContext).textTheme.titleLarge,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.data_usage_rounded, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t('usage.title'),
+                        style: Theme.of(sheetContext).textTheme.titleLarge,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: s.t('common.close'),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    IconButton(
+                      tooltip: s.t('common.close'),
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _ContextCard(used: contextUsed, size: contextSize),
+                if (totalTokens > 0 ||
+                    inputTokens > 0 ||
+                    outputTokens > 0 ||
+                    cachedReadTokens > 0 ||
+                    cachedWriteTokens > 0 ||
+                    thoughtTokens > 0) ...[
+                  const SizedBox(height: 16),
+                  _SessionTotals(
+                    input: inputTokens,
+                    output: outputTokens,
+                    total: totalTokens,
+                    cachedRead: cachedReadTokens,
+                    cachedWrite: cachedWriteTokens,
+                    thought: thoughtTokens,
                   ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              _ContextCard(used: contextUsed, size: contextSize),
-              if (totalTokens > 0 ||
-                  inputTokens > 0 ||
-                  outputTokens > 0 ||
-                  cachedReadTokens > 0 ||
-                  cachedWriteTokens > 0 ||
-                  thoughtTokens > 0) ...[
-                const SizedBox(height: 16),
-                _SessionTotals(
-                  input: inputTokens,
-                  output: outputTokens,
-                  total: totalTokens,
-                  cachedRead: cachedReadTokens,
-                  cachedWrite: cachedWriteTokens,
-                  thought: thoughtTokens,
+                const SizedBox(height: 14),
+                Text(
+                  s.t('usage.note'),
+                  style: Theme.of(sheetContext).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(sheetContext).colorScheme.onSurface
+                        .withValues(alpha: 0.5),
+                    height: 1.4,
+                  ),
                 ),
               ],
-              const SizedBox(height: 14),
-              Text(
-                s.t('usage.note'),
-                style: Theme.of(sheetContext).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(sheetContext).colorScheme.onSurface
-                      .withValues(alpha: 0.5),
-                  height: 1.4,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

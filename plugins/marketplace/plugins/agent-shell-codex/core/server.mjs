@@ -187,7 +187,10 @@ function startNodeServer({
         maxFrame,
         label: `:${socket.remotePort}`,
         onText: (text) => dispatch(peer, text),
-        onClose: () => peer.onClose?.(),
+        onClose: () => {
+          if (!peer || peer.closed) return;
+          peer.onClose?.();
+        },
       });
       peer = createPeer({
         url,

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/mini_app.dart';
+import 'remote_fetch.dart';
 import 'transport_security.dart';
 
 /// Finds and caches a real icon for a mini app.
@@ -21,7 +22,6 @@ class IconResolver {
   static const _maxHtmlBytes = 512 * 1024;
   static const _maxManifestBytes = 512 * 1024;
   static const _maxIconBytes = 2 * 1024 * 1024;
-  static const _timeout = Duration(seconds: 10);
 
   static Directory? _cacheDir;
   static final Set<String> _inFlight = {};
@@ -78,7 +78,12 @@ class IconResolver {
     required Uri pageUri,
     bool viaProxy = false,
   }) {
-    return _resolveFrom(pageUri, appId, proxyBase: viaProxy ? pageUri : null);
+    return _resolveFrom(
+      pageUri,
+      appId,
+      proxyBase: viaProxy ? pageUri : null,
+      allowPrivate: TransportSecurity.isPrivateHost(pageUri.host),
+    );
   }
 
   static Future<String?> resolveForAcp({
@@ -101,19 +106,28 @@ class IconResolver {
       host: uri.host,
       port: uri.hasPort ? uri.port : null,
     );
-    return _resolveFrom(base, appId);
+    return _resolveFrom(
+      base,
+      appId,
+      allowPrivate: TransportSecurity.isPrivateHost(base.host),
+    );
   }
 
   static Future<String?> _resolveFrom(
     Uri pageUri,
     String appId, {
     Uri? proxyBase,
+    required bool allowPrivate,
   }) async {
     if (_inFlight.contains(appId)) return null;
     _inFlight.add(appId);
     try {
       final candidates = <_Candidate>[];
-      final htmlBytes = await _get(pageUri, _maxHtmlBytes);
+      final htmlBytes = await _get(
+        pageUri,
+        _maxHtmlBytes,
+        allowPrivate: allowPrivate,
+      );
       if (htmlBytes != null) {
         final html = utf8.decode(htmlBytes, allowMalformed: true);
         final parsed = _parseLinks(html, pageUri);
@@ -121,7 +135,11 @@ class IconResolver {
         final manifest = parsed.manifest;
         if (manifest != null) {
           final manifestUri = _rewrite(manifest, proxyBase);
-          final manifestBytes = await _get(manifestUri, _maxManifestBytes);
+          final manifestBytes = await _get(
+            manifestUri,
+            _maxManifestBytes,
+            allowPrivate: allowPrivate,
+          );
           if (manifestBytes != null) {
             candidates.addAll(
               _parseManifest(
@@ -150,7 +168,11 @@ class IconResolver {
       for (final candidate in candidates) {
         final target = _rewrite(candidate.uri, proxyBase);
         if (!seen.add(target.toString())) continue;
-        final bytes = await _get(target, _maxIconBytes);
+        final bytes = await _get(
+          target,
+          _maxIconBytes,
+          allowPrivate: allowPrivate,
+        );
         if (bytes == null) continue;
         final extension = _imageExtension(bytes);
         if (extension == null) continue;
@@ -292,42 +314,18 @@ class IconResolver {
     return null;
   }
 
-  static Future<Uint8List?> _get(Uri uri, int maxBytes) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      return await (() async {
-        final request = await client.getUrl(uri);
-        request.followRedirects = true;
-        request.headers.set(
-          HttpHeaders.userAgentHeader,
-          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) '
-          'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 '
-          'Mobile/15E148 Safari/604.1 AgentShell/1.0',
-        );
-        request.headers.set(HttpHeaders.acceptHeader, 'text/html,image/*,*/*');
-        final response = await request.close();
-        if (response.statusCode < 200 || response.statusCode >= 400) {
-          await response.drain();
-          return null;
-        }
-        final builder = BytesBuilder(copy: false);
-        await for (final chunk in response) {
-          builder.add(chunk);
-          if (builder.length > maxBytes) return null;
-        }
-        return builder.takeBytes();
-      })().timeout(_timeout);
-    } on Object catch (error) {
-      if (kDebugMode) {
-        debugPrint(
-          'IconResolver fetch failed: ${TransportSecurity.redactUrl(uri.toString())} '
-          '(${TransportSecurity.redactText('$error')})',
-        );
-      }
-      return null;
-    } finally {
-      client.close(force: true);
-    }
+  static Future<Uint8List?> _get(
+    Uri uri,
+    int maxBytes, {
+    required bool allowPrivate,
+  }) {
+    // RemoteFetch validates every hop and resolves the name itself, so an
+    // icon URL cannot become a probe for loopback or metadata services.
+    return RemoteFetch.bytes(
+      uri,
+      maxBytes: maxBytes,
+      allowPrivate: allowPrivate,
+    );
   }
 
   static Future<Directory> _ensureDir() async {

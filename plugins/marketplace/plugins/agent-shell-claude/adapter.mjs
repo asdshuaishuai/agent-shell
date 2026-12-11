@@ -1,9 +1,19 @@
 import { isAbsolute, join, resolve, basename } from "node:path";
 
 import { AcpHost, bindAcpPeer } from "./core/acp-host.mjs";
-import { WorkspaceRegistry, finalizeWorkspaces, groupSessionsByCwd } from "./core/catalog.mjs";
+import {
+  WorkspaceRegistry,
+  finalizeWorkspaces,
+  groupSessionsByCwd,
+  pickCatalogCwd,
+} from "./core/catalog.mjs";
 import { envInt, envStr, homeDir } from "./core/env.mjs";
-import { claudeFirstUserText, readHead, recentJsonlFiles } from "./core/scan.mjs";
+import {
+  claudeFirstUserText,
+  claudeSessionCwd,
+  readHead,
+  recentJsonlFiles,
+} from "./core/scan.mjs";
 
 const CATALOG_TTL_MS = 60000;
 const CATALOG_LIMIT = 250;
@@ -45,11 +55,11 @@ export function createClaudeAdapter({ log, stateDir }) {
     const rows = [];
     for (const file of files) {
       const head = await readHead(file.path, 64 * 1024);
-      const match = /"cwd"\s*:\s*"([^"]+)"/.exec(head);
-      if (!match) continue;
+      const cwd = claudeSessionCwd(head);
+      if (!cwd) continue;
       rows.push({
         id: basename(file.path, ".jsonl"),
-        cwd: match[1],
+        cwd,
         name: claudeFirstUserText(head),
         updatedAt: new Date(file.mtimeMs).toISOString(),
       });
@@ -115,8 +125,27 @@ export function createClaudeAdapter({ log, stateDir }) {
         return;
       }
       const requested = peer.url.searchParams.get("cwd");
-      const cwd =
-        requested && isAbsolute(requested) ? resolve(requested) : resolve(config.cwd);
+      const fallback = resolve(config.cwd);
+      let cwd = fallback;
+      if (requested) {
+        const catalog = await this.workspacesPayload().catch(() => null);
+        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback, {
+          strict: true,
+        });
+      }
+      if (cwd == null) {
+        peer.close({ code: 1013, reason: "workspace is not in the Claude catalog" });
+        return;
+      }
+      if (peer.closed) return;
+      if (live.size >= config.maxHosts) {
+        peer.close({
+          code: 1013,
+          reason:
+            "bridge is running " + config.maxHosts + " Claude Code processes; close another workspace",
+        });
+        return;
+      }
       const host = startHost(cwd);
       live.add(host);
       bindAcpPeer(peer, host, {

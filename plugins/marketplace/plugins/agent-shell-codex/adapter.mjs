@@ -1,7 +1,12 @@
 import { isAbsolute, join, resolve } from "node:path";
 
 import { AcpHost, bindAcpPeer } from "./core/acp-host.mjs";
-import { WorkspaceRegistry, finalizeWorkspaces, groupSessionsByCwd } from "./core/catalog.mjs";
+import {
+  WorkspaceRegistry,
+  finalizeWorkspaces,
+  groupSessionsByCwd,
+  pickCatalogCwd,
+} from "./core/catalog.mjs";
 import { envInt, envStr, homeDir } from "./core/env.mjs";
 import { codexFirstUserText, readHead, recentJsonlFiles } from "./core/scan.mjs";
 
@@ -121,8 +126,27 @@ export function createCodexAdapter({ log, stateDir }) {
         return;
       }
       const requested = peer.url.searchParams.get("cwd");
-      const cwd =
-        requested && isAbsolute(requested) ? resolve(requested) : resolve(config.cwd);
+      const fallback = resolve(config.cwd);
+      let cwd = fallback;
+      if (requested) {
+        const catalog = await this.workspacesPayload().catch(() => null);
+        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback, {
+          strict: true,
+        });
+      }
+      if (cwd == null) {
+        peer.close({ code: 1013, reason: "workspace is not in the Codex catalog" });
+        return;
+      }
+      if (peer.closed) return;
+      if (live.size >= config.maxHosts) {
+        peer.close({
+          code: 1013,
+          reason:
+            "bridge is running " + config.maxHosts + " Codex processes; close another workspace",
+        });
+        return;
+      }
       const host = startHost(cwd);
       live.add(host);
       bindAcpPeer(peer, host, {

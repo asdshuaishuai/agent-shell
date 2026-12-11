@@ -1,5 +1,5 @@
 import { open, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute as pathIsAbsolute, join } from "node:path";
 
 /** Newest JSONL files under a bounded directory tree. */
 export async function recentJsonlFiles(root, { limit = 200, depth = 4 } = {}) {
@@ -45,6 +45,26 @@ export async function readHead(file, bytes = 96 * 1024) {
   } finally {
     await handle?.close().catch(() => {});
   }
+}
+
+/**
+ * The workspace of a Claude Code session, taken only from a parsed top-level
+ * `cwd`. A regex over the raw head would also match a prompt that happens to
+ * contain `"cwd":"..."`, which would let prompt text advertise an arbitrary
+ * directory as a workspace.
+ */
+export function claudeSessionCwd(head, { isAbsolute = pathIsAbsolute } = {}) {
+  for (const line of head.split("\n")) {
+    if (!line.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof entry?.cwd === "string" && isAbsolute(entry.cwd)) return entry.cwd;
+  }
+  return null;
 }
 
 /** Pulls the first user-facing text out of a Claude Code JSONL head. */

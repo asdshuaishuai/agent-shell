@@ -46,8 +46,10 @@ export class Host {
     if (!this.peers.delete(peer)) return;
     this.lastUsed = Date.now();
     if (this.busy) {
-      // Nobody is waiting for a turn that has no client.
-      this.close("client gone");
+      // Only tear the host down when nobody is left to receive the turn. A
+      // shared workspace can have several clients; one disconnect must not
+      // kill the session for the others.
+      if (this.peers.size === 0) this.close("client gone");
       return;
     }
     this.#scheduleIdle();

@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -259,6 +262,15 @@ class TetherClient {
     );
   }
 
+  /// The cookies a request carries minus `as_proxy`, the one the local proxy
+  /// adds for itself.
+  @visibleForTesting
+  static String withoutProxyCookie(String cookieHeader) => cookieHeader
+      .split(';')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty && !part.startsWith('as_proxy='))
+      .join('; ');
+
   int? _headerEnd(List<int> bytes) {
     for (var i = 3; i < bytes.length; i++) {
       if (bytes[i - 3] == 13 &&
@@ -325,10 +337,19 @@ class TetherClient {
 
       String? cookie;
       String? origin;
+      // The proxy token only gates this phone's loopback hop. The remote
+      // host must never see it, so it is dropped from the forwarded headers.
+      final forwarded = <String>[];
       for (final line in lines.skip(1)) {
         final lower = line.toLowerCase();
-        if (lower.startsWith('cookie:')) cookie = line.substring(7).trim();
+        if (lower.startsWith('cookie:')) {
+          cookie = line.substring(7).trim();
+          final kept = withoutProxyCookie(cookie);
+          if (kept.isNotEmpty) forwarded.add('Cookie: $kept');
+          continue;
+        }
         if (lower.startsWith('origin:')) origin = line.substring(7).trim();
+        forwarded.add(line);
       }
 
       final expectedOrigin =
@@ -367,7 +388,7 @@ class TetherClient {
       await _writeJson(streamSend, {'type': 'proxy'});
       final rewritten =
           '$method $path $version\r\n'
-          '${lines.skip(1).join('\r\n')}\r\n\r\n';
+          '${forwarded.join('\r\n')}\r\n\r\n';
       await streamSend.writeAll(utf8.encode(rewritten));
       if (leftover.isNotEmpty) await streamSend.writeAll(leftover);
 

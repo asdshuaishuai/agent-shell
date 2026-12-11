@@ -5,6 +5,7 @@ import 'dart:io';
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import 'acp_session.dart';
+import 'transport_security.dart';
 
 /// Client for StepCode's `step --sdk-stdio` protocol, exposed by the
 /// `agent-shell-remote` StepCode extension.
@@ -51,7 +52,7 @@ class StepSession implements AgentSession {
   bool get isConnected => _initialized && !_disposed;
 
   @override
-  String get diagnostic => _lastError;
+  String get diagnostic => TransportSecurity.redactText(_lastError);
 
   static Future<StepSession> connect(MiniApp app, {String? target}) async {
     final spec = app.acp;
@@ -218,6 +219,7 @@ class StepSession implements AgentSession {
       _socket.add(jsonEncode(frame));
     } on StateError {
       _socketClosed = true;
+      _fail(AppStrings.current.t('acp.errorNotConnected'));
     }
   }
 

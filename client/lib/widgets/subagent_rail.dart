@@ -46,8 +46,8 @@ class SubagentRail extends StatelessWidget {
                     customBorder: const CircleBorder(),
                     onTap: () => onSelect(subagent),
                     child: SizedBox(
-                      width: 40,
-                      height: 40,
+                      width: 44,
+                      height: 44,
                       child: Icon(
                         subagentIcon(subagent.status),
                         size: 18,

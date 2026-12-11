@@ -1,9 +1,14 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { WorkspaceRegistry, finalizeWorkspaces, groupSessionsByCwd } from "./core/catalog.mjs";
+import {
+  WorkspaceRegistry,
+  finalizeWorkspaces,
+  groupSessionsByCwd,
+  pickCatalogCwd,
+} from "./core/catalog.mjs";
+import { readLines } from "./core/lines.mjs";
 import { agentEnv, envInt, envStr, firstExisting } from "./core/env.mjs";
 import { Host, HostPool } from "./core/pool.mjs";
 
@@ -189,8 +194,12 @@ class ZcodeBackend extends Host {
       detached: true,
     });
     this.alive = true;
-    const reader = createInterface({ input: this.child.stdout });
-    reader.on("line", (line) => {
+    // A write that lands after the process went away surfaces as an error
+    // event on the pipe; unlistened, it would crash the whole plugin.
+    this.child.stdin.on("error", () => this.#dead("stdin error"));
+    this.child.stdout.on("error", () => this.#dead("stdout error"));
+    this.child.stderr.on("error", () => {});
+    readLines(this.child.stdout, (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
       let message;
@@ -201,7 +210,11 @@ class ZcodeBackend extends Host {
       }
       this.#route(message);
     });
-    reader.on("close", () => this.#dead("stdout closed"));
+    this.child.stdout.on("end", () => {
+      // stdout usually closes a moment before the exit event, which carries
+      // the status code; give it a tick so the reason names the real cause.
+      setTimeout(() => this.#dead("stdout closed"), 150).unref?.();
+    });
     this.child.on("error", (error) => {
       this.log(`backend error: ${error}`);
       this.#dead(String(error));
@@ -358,8 +371,12 @@ class ZcodeBackend extends Host {
     } catch {
       // gone
     }
+    const child = this.child;
     if (pid) {
       setTimeout(() => {
+        // A pid that has already been handed to a new process must not be
+        // signalled, least of all as a process group.
+        if (!child || child.exitCode !== null || child.signalCode !== null) return;
         try {
           process.kill(-pid, "SIGKILL");
         } catch {
@@ -400,6 +417,7 @@ class AcpConnection {
   }
 
   async handle(message) {
+    if (!message || typeof message !== "object") return;
     const id = message.id;
     const method = message.method;
     if (id !== undefined && method === undefined) {
@@ -585,8 +603,9 @@ class AcpConnection {
       this.#error(id, -32001, "a prompt is already running");
       return;
     }
-    const text = (params.prompt ?? [])
-      .filter((part) => part?.type === "text")
+    const parts = Array.isArray(params?.prompt) ? params.prompt : [];
+    const text = parts
+      .filter((part) => part?.type === "text" && typeof part.text === "string")
       .map((part) => part.text)
       .join("\n");
     if (!text.trim()) {
@@ -1070,7 +1089,19 @@ export function createZcodeAdapter({ log, stateDir }) {
     async attach(peer) {
       const requested = peer.url.searchParams.get("cwd");
       const resumeSessionId = peer.url.searchParams.get("session") || null;
-      const cwd = requested && isAbsolute(requested) ? resolve(requested) : resolve(config.cwd);
+      const fallback = resolve(config.cwd);
+      let cwd = fallback;
+      if (requested) {
+        const catalog = await this.workspacesPayload().catch(() => null);
+        cwd = pickCatalogCwd(requested, catalog?.workspaces ?? [], fallback, {
+          strict: true,
+        });
+      }
+      if (cwd == null) {
+        peer.close({ code: 1013, reason: "workspace is not in the ZCode catalog" });
+        return;
+      }
+      if (peer.closed) return;
       const backend = pool.acquire(peer, { cwd });
       if (!backend) {
         peer.close({
@@ -1094,7 +1125,9 @@ export function createZcodeAdapter({ log, stateDir }) {
         } catch {
           return;
         }
-        void connection.handle(message);
+        connection.handle(message).catch((error) => {
+          log("zcode frame failed: " + error);
+        });
       };
       peer.onClose = () => {
         connection.disconnect();

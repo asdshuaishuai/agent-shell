@@ -613,8 +613,21 @@ class AcpSession implements AgentSession {
     _stream = null;
     await _stderrSub?.cancel();
     _stderrSub = null;
-    _process?.kill();
+    final process = _process;
     _process = null;
+    process?.kill();
+    if (process != null) {
+      // A child that ignores SIGTERM must not outlive the mini app.
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 500), () {
+          try {
+            process.kill(ProcessSignal.sigkill);
+          } on Object {
+            // Already gone.
+          }
+        }),
+      );
+    }
     if (!_events.isClosed) await _events.close();
   }
 }

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-
+import { existsSync } from "node:fs";
 import { agentEnv, envFlag } from "./env.mjs";
+import { readLines } from "./lines.mjs";
 
 /**
  * Methods a remote client may ask an ACP agent to run.
@@ -81,27 +81,50 @@ export class AcpHost {
     this.onMessage = null;
     this.onExit = null;
     this.closed = false;
+    // Set once the process is unusable (crashed, failed to spawn, clogged).
+    // `closed` alone is not enough: a host that died on its own still has to
+    // be reaped, and one that was closed must stop reporting exits.
+    this.gone = false;
+    this.exited = false;
+    this.reaped = false;
 
-    this.child = spawn(command, args, {
+    // A session may outlive its directory (a deleted checkout, an unplugged
+    // drive). Node will not spawn there, and running the agent somewhere else
+    // instead would be worse than refusing.
+    this.child = cwd && !existsSync(cwd) ? null : spawn(command, args, {
       cwd,
       env: agentEnv(env),
       stdio: ["pipe", "pipe", "pipe"],
     });
-    const reader = createInterface({ input: this.child.stdout });
-    reader.on("line", (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
+    if (!this.child) {
+      setTimeout(() => this.#dead(this.label + " workspace does not exist"), 0).unref?.();
+      return;
+    }
+    // A write to a process that just died surfaces as an error event on the
+    // pipe. Without a listener that error is uncaught and takes the whole
+    // bridge down, along with every other session it serves.
+    this.child.stdin.on("error", () => this.#dead(this.label + " stdin error"));
+    this.child.stdout.on("error", () => this.#dead(this.label + " stdout error"));
+    this.child.stderr.on("error", () => {});
+    readLines(this.child.stdout, (line) => {
       let message;
       try {
-        message = JSON.parse(trimmed);
+        message = JSON.parse(line);
       } catch {
         return;
       }
       this.#route(message);
     });
-    reader.on("close", () => this.#dead("stdout closed"));
+    this.child.stdout.on("end", () => {
+      // stdout usually closes a moment before the exit event, which carries
+      // the status code; give it a tick so the reason names the real cause.
+      setTimeout(() => this.#dead(this.label + " stdout closed"), 150).unref?.();
+    });
     this.child.on("error", (error) => this.#dead(String(error)));
-    this.child.on("exit", (code) => this.#dead(this.label + " exited (" + code + ")"));
+    this.child.on("exit", (code) => {
+      this.exited = true;
+      this.#dead(this.label + " exited (" + code + ")");
+    });
     this.child.stderr?.on("data", (chunk) => {
       this.log(this.label + ": " + chunk.toString().slice(0, 300));
     });
@@ -126,7 +149,12 @@ export class AcpHost {
   }
 
   send(message) {
-    if (this.closed) return;
+    if (this.closed || this.gone || !this.child) return;
+    if (this.child.stdin.writableLength > 4 * 1024 * 1024) {
+      // A stalled agent must not turn the bridge into an unbounded buffer.
+      this.#dead(this.label + " stdin backpressure");
+      return;
+    }
     try {
       this.child.stdin.write(JSON.stringify(message) + "\n");
     } catch {
@@ -136,7 +164,7 @@ export class AcpHost {
 
   /** Bridge-side request (catalog, handshakes). Never reaches a client. */
   request(method, params, timeoutMs = this.requestTimeoutMs) {
-    if (this.closed) {
+    if (this.closed || this.gone) {
       return Promise.resolve({ id: 0, error: { message: this.label + " process closed" } });
     }
     const id = this.nextId++;
@@ -151,13 +179,34 @@ export class AcpHost {
     });
   }
 
+  /** Kills the child unless it has already exited. */
+  #reap() {
+    if (this.reaped) return;
+    this.reaped = true;
+    const child = this.child;
+    if (!child) return;
+    const timer = setTimeout(() => {
+      // `exitCode`/`signalCode` are set once the child is gone; a pid that
+      // has been recycled by then belongs to somebody else's process.
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        process.kill(child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }, 300);
+    timer.unref?.();
+  }
+
   #dead(reason) {
-    if (this.closed) return;
+    if (this.closed || this.gone) return;
+    this.gone = true;
     for (const [, pending] of this.pending) {
       clearTimeout(pending.timer);
       pending.resolve({ id: 0, error: { message: reason } });
     }
     this.pending.clear();
+    this.#reap();
     this.onExit?.(reason);
   }
 
@@ -170,19 +219,11 @@ export class AcpHost {
     }
     this.pending.clear();
     try {
-      this.child.stdin.end();
+      this.child?.stdin.end();
     } catch {
       // gone
     }
-    const pid = this.child.pid;
-    setTimeout(() => {
-      if (pid == null) return;
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // gone
-      }
-    }, 300).unref?.();
+    this.#reap();
   }
 }
 
@@ -240,6 +281,13 @@ export function bindAcpPeer(peer, host, options) {
     onHostGone,
     onSession,
   } = options;
+  if (peer.closed) {
+    // The client disconnected while the adapter was resolving its workspace.
+    // Never leave a host running with no peer to own it.
+    host.close();
+    onHostGone?.("client gone");
+    return;
+  }
   let resume = resumeSessionId;
   const pendingLoads = new Map();
   const seenSessions = new Set();
@@ -274,14 +322,23 @@ export function bindAcpPeer(peer, host, options) {
     peer.close({ code: 1011, reason: label + ": " + reason });
   };
   peer.onText = (text) => {
+    if (peer.closed) return;
     let message;
     try {
       message = JSON.parse(text);
     } catch {
       return;
     }
-    message = sanitizeClientMessage(message);
-    if (!message) return;
+    const sanitized = sanitizeClientMessage(message);
+    if (!sanitized) return;
+    if (sanitized.error && message.method !== undefined) {
+      // A refused method is answered here. Forwarding the error would hand the
+      // agent a response to a request it never made and leave the client
+      // waiting for a reply that never comes.
+      peer.send(JSON.stringify(sanitized));
+      return;
+    }
+    message = sanitized;
     const target = loadedSessionId(message, resume);
     if (target && message.id !== undefined) pendingLoads.set(message.id, target);
     host.send(rewrite(message, { cwd, resumeSessionId: resume, resumeMethod }));

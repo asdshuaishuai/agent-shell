@@ -4,18 +4,27 @@ import { basename, dirname, resolve } from "node:path";
 import { envFlag } from "./env.mjs";
 
 export const MAX_SESSIONS_PER_WORKSPACE = 20;
+const MAX_REGISTRY_WORKSPACES = 200;
 
 /**
  * Only lets a client attach an agent to a workspace the catalog already
  * advertised. Without this, `?cwd=/` would root any agent at `/` or `~/.ssh`
  * and its file tools would run with the user's permissions.
  */
-export function pickCatalogCwd(requested, workspaces, fallback) {
+export function pickCatalogCwd(
+  requested,
+  workspaces,
+  fallback,
+  { strict = false } = {},
+) {
   if (!requested) return fallback;
   const target = resolve(String(requested));
   if (envFlag("AGENT_SHELL_ALLOW_ANY_CWD")) return target;
   const match = (workspaces ?? []).find((workspace) => resolve(workspace.cwd) === target);
-  return match ? match.cwd : fallback;
+  if (match) return match.cwd;
+  // Silent fallback would start an agent in the bridge's own directory, which
+  // is not what the client selected. Strict callers reject instead.
+  return strict ? null : fallback;
 }
 
 /** Groups flat `{ id, cwd, name, preview, updatedAt }` rows by workspace. */
@@ -109,6 +118,17 @@ export class WorkspaceRegistry {
       preview: session.preview ?? previous.preview ?? null,
       updatedAt: session.updatedAt ?? new Date().toISOString(),
     });
+    if (sessions.size > MAX_SESSIONS_PER_WORKSPACE) {
+      const oldest = [...sessions.values()].sort(
+        (a, b) => Date.parse(a.updatedAt || 0) - Date.parse(b.updatedAt || 0),
+      )[0];
+      if (oldest) sessions.delete(oldest.id);
+    }
+    while (this.workspaces.size > MAX_REGISTRY_WORKSPACES) {
+      const oldestCwd = this.workspaces.keys().next().value;
+      if (oldestCwd === undefined) break;
+      this.workspaces.delete(oldestCwd);
+    }
     this.#scheduleSave();
   }
 

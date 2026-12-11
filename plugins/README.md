@@ -103,15 +103,26 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 
 桥接现在默认带一层传输防护：
 
-- **token**：首次启动生成 256-bit token 到 `~/.agent-shell/bridge-token`（0600）。绑定非 loopback 时自动强制校验；loopback 想全开也强制时设 `AGENT_SHELL_REQUIRE_TOKEN=1`。HTTP 用 `?token=` / `Authorization: Bearer`，WebSocket 两种都支持。
-- **Origin / Host**：所有带浏览器 `Origin` 的请求默认拒绝，避免任意网页通过 `ws://127.0.0.1:8790` 驱动本机 agent；需要网页接入时用 `AGENT_SHELL_ALLOWED_ORIGINS` 显式放行。loopback 绑定还会拒绝非本地 Host（防 DNS rebinding）。
+- **token**：首次启动生成 256-bit token 到 `~/.agent-shell/bridge-token`（0600）。绑定非 loopback 时自动强制校验；loopback 默认不要求（同机零配置），但这意味着同机的其他系统用户也能直连，多人共用的机器请设 `AGENT_SHELL_REQUIRE_TOKEN=1`。HTTP 用 `?token=` / `Authorization: Bearer`，WebSocket 两种都支持（另有 `agent-shell.token.<token>` 子协议）。
+- **Origin / Host**：所有带浏览器 `Origin` 的请求默认拒绝，避免任意网页通过 `ws://127.0.0.1:8790` 驱动本机 agent；需要网页接入时用 `AGENT_SHELL_ALLOWED_ORIGINS` 显式放行。loopback 绑定还会拒绝非本地 Host（防 DNS rebinding），`[::1]:8790`、`[0:0:0:0:0:0:0:1]:8790` 这类同一地址的不同写法会先归一化再比较。
 - **TLS**：提供 `AGENT_SHELL_TLS_CERT` / `AGENT_SHELL_TLS_KEY` 后直接监听 `https`/`wss`；否则请把 hub 放在 TLS 隧道后面，公网不要直接用 `ws://`。
-- **ACP 最小权限**：客户端只能调用 `initialize` / `session/*` / `prompt` / `cancel` 等白名单方法；`session/new` 与 `session/load` 里的 `mcpServers`、`additionalDirectories`、`systemPrompt` 会被剥掉，防止通过桥接启动任意命令。
-- **工作区约束**：`?cwd=` 只接受 `/workspaces` 已经列出的目录，否则回退到该 agent 的默认工作区；开发调试需要任意目录时设 `AGENT_SHELL_ALLOW_ANY_CWD=1`。
+- **ACP 最小权限**：客户端只能调用 `initialize` / `session/*` / `prompt` / `cancel` 等白名单方法，白名单之外的方法由桥接直接以 `-32601` 回给客户端，不会转发给 Agent；`session/new` / `session/load` / `session/resume` 里的 `mcpServers`、`additionalDirectories`、`systemPrompt`、`env` 会被剥掉，防止通过桥接启动任意命令。
+- **子进程隔离**：Agent 进程的环境变量里不带 bridge token 与 TLS 私钥（`agentEnv`），被 `npx` 下载下来的 shim 拿不到能冒充插件的凭证。
+- **工作区约束**：`?cwd=` 只接受 `/workspaces` 已经列出的目录，没列出的一律拒绝（关闭码 1013），不会再悄悄回退到别的目录；目录已被删除时同样拒绝启动。开发调试需要任意目录时设 `AGENT_SHELL_ALLOW_ANY_CWD=1`。
 - **响应最小化**：`/health` 不再返回 pid、bin、agentDir、cwd；HTTP 500 只返回 `internal error`；debug 日志不记录帧内容。
-- **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 单行 4 MiB；超限直接关闭连接。
+- **日志脱敏**：所有经 `createLogger` 的输出、MCP 工具的错误文本、`status` 命令的错误文本都先过 `core/redact.mjs`：`Authorization: Bearer/Basic …`、`token=` / `api_key=` / JSON 里的同名键、`sk-…` / `ghp_…` / `AKIA…` / `AIza…` / JWT 都会被替换成 `***`。
+- **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 与 ACP stdio 单行 4 MiB（超限的行被丢弃，其后的正常消息不受影响）、写往 Agent 的 stdin 积压 4 MiB；超限直接关闭连接。
+- **进程收尾**：Agent 自己退出、启动失败或堵住 stdin 时，host 只上报一次并回收进程；延迟 SIGKILL 只在该进程确实还活着时才发（pid 已被别的进程复用时不会误杀）；客户端在解析工作区期间断开时不会留下孤儿进程。
 
 客户端会在保存非 loopback 的 `ws://` / `http://` 目标前弹出未加密确认，桌面端会自动读取本机 token 填入连接 URL；手机端把 token 加在 URL 里配对一次即可。
+
+## 测试
+
+```sh
+node --test plugins/test
+```
+
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例。
 
 ## 已验证（本机实测）
 

@@ -32,6 +32,7 @@ import '../services/transport_security.dart';
 import '../widgets/diff_view.dart';
 import '../widgets/agent_sidebar.dart';
 import '../widgets/plan_floating_list.dart';
+import '../widgets/remote_image.dart';
 import '../widgets/subagent_detail.dart';
 import '../widgets/subagent_rail.dart';
 import '../widgets/usage_sheet.dart';
@@ -192,9 +193,16 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   int _workspaceCachedRevision = -1;
   List<WorkspaceFileChange> _workspaceFilesCache = const [];
   List<AcpPlanEntry> _workspacePlanCache = const [];
+  final Map<String, ({AcpDiff diff, WorkspaceFileChange change})>
+  _workspaceFileCache = {};
   int _operationsCachedRevision = -1;
   List<WorkspaceOperation> _operationsCache = const [];
   final Set<String> _pendingApprovalIds = {};
+  final List<({bool thought, String text})> _pendingChunks = [];
+  Timer? _textFlushTimer;
+  bool _textFlushScheduled = false;
+  int _scrollGeneration = 0;
+  bool _scrollScheduled = false;
 
   @override
   void initState() {
@@ -464,6 +472,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
         _streaming = false;
         _pendingApprovalIds.clear();
         _error = null;
+        _workspaceFileCache.clear();
       });
       await _connect(selection: selection);
     } finally {
@@ -473,6 +482,16 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
 
   void _onEvent(AcpEvent event) {
     if (!mounted || _disposed) return;
+    if (event is AcpTextChunk) {
+      _queueText(event.text, thought: false);
+      return;
+    }
+    if (event is AcpThoughtChunk) {
+      _queueText(event.text, thought: true);
+      return;
+    }
+    // Preserve ordering: anything non-textual is a barrier for buffered deltas.
+    _flushPendingText();
     if (event is AcpConnected) {
       setState(() {
         _items.add(
@@ -503,25 +522,6 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       setState(() {
         _items.add(_ChatItem.user(event.text));
         _streaming = false;
-      });
-    } else if (event is AcpTextChunk) {
-      setState(() {
-        if (_streaming &&
-            _items.isNotEmpty &&
-            _items.last.kind == _ItemKind.agent) {
-          _items.last.text += event.text;
-        } else {
-          _items.add(_ChatItem.agent(event.text));
-          _streaming = true;
-        }
-      });
-    } else if (event is AcpThoughtChunk) {
-      setState(() {
-        if (_items.isNotEmpty && _items.last.kind == _ItemKind.thought) {
-          _items.last.text += event.text;
-        } else {
-          _items.add(_ChatItem.thought(event.text));
-        }
       });
     } else if (event is AcpToolCall) {
       _invalidateWorkspace();
@@ -647,6 +647,56 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     _scrollToBottom();
   }
 
+  /// Streams arrive as many small deltas. Appending and rebuilding per token
+  /// makes a long response O(n^2) and drops frames; coalesce into one build
+  /// per animation frame-ish window instead.
+  void _queueText(String text, {required bool thought}) {
+    if (_disposed || text.isEmpty) return;
+    _pendingChunks.add((thought: thought, text: text));
+    if (_textFlushScheduled) return;
+    _textFlushScheduled = true;
+    _textFlushTimer = Timer(
+      const Duration(milliseconds: 32),
+      _flushPendingText,
+    );
+  }
+
+  void _flushPendingText() {
+    if (_textFlushTimer != null) {
+      _textFlushTimer!.cancel();
+      _textFlushTimer = null;
+    }
+    _textFlushScheduled = false;
+    if (_disposed || _pendingChunks.isEmpty) return;
+    final chunks = List<({bool thought, String text})>.of(_pendingChunks);
+    _pendingChunks.clear();
+    if (!mounted) return;
+    setState(() {
+      for (final chunk in chunks) {
+        if (chunk.thought) {
+          if (_items.isNotEmpty && _items.last.kind == _ItemKind.thought) {
+            _items.last.text += chunk.text;
+          } else {
+            _items.add(_ChatItem.thought(chunk.text));
+          }
+          continue;
+        }
+        if (_streaming &&
+            _items.isNotEmpty &&
+            _items.last.kind == _ItemKind.agent) {
+          _items.last.text += chunk.text;
+        } else {
+          _items.add(_ChatItem.agent(chunk.text));
+          _streaming = true;
+        }
+      }
+      if (_items.length > 500) {
+        _items.removeRange(0, _items.length - 500);
+      }
+    });
+    _scrollToBottom();
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
     final session = _session;
@@ -757,15 +807,28 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       if (!_hasNewBelow) setState(() => _hasNewBelow = true);
       return;
     }
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
+    final generation = ++_scrollGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
+      _scrollScheduled = false;
+      if (!mounted || !_scroll.hasClients || generation != _scrollGeneration) {
+        return;
+      }
+      // Do not yank the viewport if the user scrolled up meanwhile.
+      if (!_nearBottom) return;
       _scroll.animateTo(
         _scroll.position.maxScrollExtent,
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
       );
       Future<void>.delayed(const Duration(milliseconds: 240), () {
-        if (!mounted || !_scroll.hasClients) return;
+        if (!mounted ||
+            !_scroll.hasClients ||
+            generation != _scrollGeneration ||
+            !_nearBottom) {
+          return;
+        }
         _scroll.jumpTo(_scroll.position.maxScrollExtent);
       });
     });
@@ -784,6 +847,9 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   void dispose() {
     _disposed = true;
     _connectEpoch += 1;
+    _textFlushTimer?.cancel();
+    _textFlushTimer = null;
+    _pendingChunks.clear();
     _pendingApprovalIds.clear();
     unawaited(LiveActivityService.clearApproval());
     unawaited(_disposeSession());
@@ -1030,12 +1096,23 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       if (item.kind != _ItemKind.tool) continue;
       for (final diff in item.diffs) {
         if ((diff.oldText ?? '') == diff.newText) continue;
-        files[diff.path] = WorkspaceFileChange(
+        final cached = _workspaceFileCache[diff.path];
+        if (cached != null && identical(cached.diff, diff)) {
+          files[diff.path] = cached.change;
+          continue;
+        }
+        final change = WorkspaceFileChange(
           path: diff.path,
           oldText: diff.oldText,
           newText: diff.newText,
         );
+        _workspaceFileCache[diff.path] = (diff: diff, change: change);
+        files[diff.path] = change;
       }
+    }
+    while (_workspaceFileCache.length > 500) {
+      final oldest = _workspaceFileCache.keys.first;
+      _workspaceFileCache.remove(oldest);
     }
     _workspaceCachedRevision = _workspaceRevision;
     _workspaceFilesCache = files.values.toList(growable: false);
@@ -1204,6 +1281,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
                       setState(() {
                         _error = null;
                         _items.clear();
+                        _workspaceFileCache.clear();
                         _invalidateWorkspace();
                       });
                       unawaited(_connect());
@@ -1383,22 +1461,13 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     selectable: true,
     shrinkWrap: true,
     syntaxHighlighter: _highlighter,
-    imageBuilder: (uri, title, alt) {
-      if (!TransportSecurity.isSafeRemoteHttp(uri.toString())) {
-        return _blockedImage(alt);
-      }
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.network(
-            uri.toString(),
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => _blockedImage(alt),
-          ),
-        ),
-      );
-    },
+    imageBuilder: (uri, title, alt) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: RemoteImage(uri: uri, fallback: (context) => _blockedImage(alt)),
+      ),
+    ),
   );
 
   Widget _blockedImage(String? alt) {
@@ -1584,16 +1653,37 @@ class _HighlightHighlighter extends SyntaxHighlighter {
   _HighlightHighlighter(this.theme);
 
   final Map<String, TextStyle> theme;
+  final Map<String, TextSpan> _cache = {};
+  int _cacheChars = 0;
 
   @override
   TextSpan format(String source) {
+    if (source.length > 20000) {
+      // A huge tool dump is not worth auto-detecting and tokenizing on every
+      // rebuild; show it as plain monospace text.
+      return TextSpan(
+        text: source,
+        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+      );
+    }
+    final cached = _cache[source];
+    if (cached != null) return cached;
     final result = hl.highlight.parse(source, autoDetection: true);
     final nodes = result.nodes;
-    if (nodes == null) return TextSpan(text: source);
-    return TextSpan(
-      children: _convert(nodes),
-      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-    );
+    final span = nodes == null
+        ? TextSpan(text: source)
+        : TextSpan(
+            children: _convert(nodes),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          );
+    _cache[source] = span;
+    _cacheChars += source.length;
+    while (_cache.length > 64 || _cacheChars > 200000) {
+      final oldest = _cache.keys.first;
+      _cacheChars -= oldest.length;
+      _cache.remove(oldest);
+    }
+    return span;
   }
 
   List<TextSpan> _convert(List<hl.Node> nodes) {

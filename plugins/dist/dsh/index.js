@@ -39,20 +39,27 @@ export const apply = (ctx, config = {}) => {
       warn: log,
       debug: () => {},
     },
-  }).then((served) => {
-    if (disposed) {
-      void served.close();
-      return;
-    }
-    handle = served;
-  });
+  })
+    .then((served) => {
+      if (disposed) {
+        void served.close().catch((error) => log("bridge close failed: " + error));
+        return;
+      }
+      handle = served;
+    })
+    .catch((error) => {
+      log("bridge failed: " + error);
+    });
 
   ctx.effect(
     () => () => {
       disposed = true;
       const owned = handle;
       handle = null;
-      void owned?.close?.();
+      if (!owned) return;
+      Promise.resolve(owned.close?.()).catch((error) => {
+        log("bridge close failed: " + error);
+      });
     },
     "agent-shell-bridge",
   );

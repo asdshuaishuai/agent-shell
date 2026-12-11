@@ -51,7 +51,8 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 - **文件改动与前后对照**：行级 diff，或“修改前 / 修改后”双栏全文。
 - **用量面板**：标题栏显示上下文剩余；点开查看已用/上限、百分比和本会话输入/输出/缓存/思考 Token。
 - **操作日志 / 子代理**：工具调用与子代理状态；子代理支持 prompt、结果、类型、模型展开。
-- **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、帧/队列上限、日志脱敏。
+- **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、工作区只允许目录里列出的目录、帧/队列上限、日志脱敏。
+- **Agent 输出不可信**：聊天里的 Markdown 图片、小应用图标统一经 `RemoteFetch` 下载：自行解析并校验地址（拒绝回环 / 内网 / 链路本地，含 `127.1`、`2130706433` 等旧式写法），连的就是校验过的那个地址，逐跳复核重定向，单张 8 MiB、最多 4 个并发。
 - **三语 UI**：English / 简体中文 / 繁體中文，适配 320pt 与 2x 字号。
 - **开源许可可见**：首页底部「开源许可」打开 Flutter `LicenseRegistry`，汇总 App 内所有 Dart/Flutter 包；完整第三方文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [legal/](legal/)。
 
@@ -116,16 +117,19 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 87/87，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- Flutter：`flutter test` 105/105，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- 插件：`node --test plugins/test` 73/73，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
-- 安全：bridge token、Bun/Node Origin 校验、TLS 配置失败拒绝启动、ACP 方法白名单
+- 安全：bridge token、Bun/Node Origin 校验（含 `[::1]` 等 IPv6 回环写法）、TLS 配置失败拒绝启动、ACP 方法白名单与参数剥离、被拒绝的方法直接回给客户端、目录里没有的工作区不启动进程、子进程不继承 bridge token、debug 日志集中脱敏
 
 ## 已知限制
 
 - bridge token 仍保存在客户端本地偏好设置中，后续应迁移到 Keychain/Keystore 并用 `Authorization` / WS 子协议传递
+- 桥接绑定 loopback 时默认不要求 token（同机零配置）。这意味着同一台机器上的其他系统用户也能直接驱动 Agent；多人共用的机器请设 `AGENT_SHELL_REQUIRE_TOKEN=1`（客户端与各插件都会自动读取本机 token）。默认值是否改为强制，留待 v0.2 决定
+- 首页文案仍把「ACP」当作一种接入方式的名称（「连接 ACP」「远程 / 本机 ACP」）；Agent 页面内已不出现该词
 - WebView 仍允许跨 http(s) 导航，`lastUrl` 的页面 JavaScript 持久化需要 origin 白名单
-- StepCode 同一 workspace 的并发客户端可能争用 host；建议共享 host 或明确 busy
+- StepCode 的 host 按「工作区 + 任务」区分，不同任务各自一个进程；同一任务的第二个客户端会被拒绝（1013），不会并发恢复同一会话
 - 用量面板当前同步 Agent 上报的上下文/会话 Token；账号套餐额度（Token Plan / 5h / weekly）需要各 vendor 的第一方 quota API，尚未统一接入
 - 大 JSON / 工具输出仍可能在渲染时格式化；聊天记录有数量上限，但没有完整字节级配额
 - Android / Linux 未做本轮实测
