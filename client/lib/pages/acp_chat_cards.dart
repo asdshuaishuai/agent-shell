@@ -9,24 +9,24 @@ final Expando<Uint8List> _decodedImageCache = Expando<Uint8List>();
 /// Kept as an extension in the same library so the cards can read the page's
 /// private state without widening its public surface.
 extension _AcpChatCards on _AcpMiniAppPageState {
-  Widget _itemWidget(_ChatItem item, bool wide) {
+  Widget _itemWidget(ChatItem item, bool wide) {
     return switch (item.kind) {
-      _ItemKind.user => _userBubble(item),
-      _ItemKind.agent => _agentBubble(item),
-      _ItemKind.thought => _thoughtBubble(item),
-      _ItemKind.system => _systemChip(item),
-      _ItemKind.notice => _noticeCard(item),
-      _ItemKind.tool => _toolCard(item, wide),
-      _ItemKind.plan => _planCard(item),
-      _ItemKind.a2ui => _a2uiCard(item),
-      _ItemKind.permission => _permissionCard(item),
-      _ItemKind.error => _errorCard(item),
-      _ItemKind.image => _imageCard(item),
-      _ItemKind.resource => _resourceCard(item),
+      ChatItemKind.user => _userBubble(item),
+      ChatItemKind.agent => _agentBubble(item),
+      ChatItemKind.thought => _thoughtBubble(item),
+      ChatItemKind.system => _systemChip(item),
+      ChatItemKind.notice => _noticeCard(item),
+      ChatItemKind.tool => _toolCard(item, wide),
+      ChatItemKind.plan => _planCard(item),
+      ChatItemKind.a2ui => _a2uiCard(item),
+      ChatItemKind.permission => _permissionCard(item),
+      ChatItemKind.error => _errorCard(item),
+      ChatItemKind.image => _imageCard(item),
+      ChatItemKind.resource => _resourceCard(item),
     };
   }
 
-  Widget _userBubble(_ChatItem item) {
+  Widget _userBubble(ChatItem item) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -64,7 +64,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _agentBubble(_ChatItem item) {
+  Widget _agentBubble(ChatItem item) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -93,7 +93,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _thoughtBubble(_ChatItem item) {
+  Widget _thoughtBubble(ChatItem item) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -128,7 +128,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _systemChip(_ChatItem item) {
+  Widget _systemChip(ChatItem item) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -169,7 +169,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _toolCard(_ChatItem item, bool wide) {
+  Widget _toolCard(ChatItem item, bool wide) {
     final theme = Theme.of(context);
     final status = item.status ?? '';
     final color = switch (status) {
@@ -302,7 +302,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     _ => Icons.build_outlined,
   };
 
-  Widget _planCard(_ChatItem item) {
+  Widget _planCard(ChatItem item) {
     final theme = Theme.of(context);
     final total = item.plan.length;
     final completed = item.plan
@@ -386,7 +386,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _a2uiCard(_ChatItem item) {
+  Widget _a2uiCard(ChatItem item) {
     final theme = Theme.of(context);
     final surface = item.surface;
     if (surface == null) return const SizedBox.shrink();
@@ -430,7 +430,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _permissionCard(_ChatItem item) {
+  Widget _permissionCard(ChatItem item) {
     final theme = Theme.of(context);
     final request = item.permission;
     if (request == null) return const SizedBox.shrink();
@@ -562,7 +562,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
   /// such as an MCP server it could not start. It is the only thing in a new
   /// conversation, so it counts as content and is never covered by the empty
   /// state.
-  Widget _noticeCard(_ChatItem item) {
+  Widget _noticeCard(ChatItem item) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     return Padding(
@@ -594,7 +594,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _errorCard(_ChatItem item) {
+  Widget _errorCard(ChatItem item) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -612,7 +612,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _imageCard(_ChatItem item) {
+  Widget _imageCard(ChatItem item) {
     final image = item.image;
     if (image == null) return const SizedBox.shrink();
     return Padding(
@@ -671,7 +671,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _resourceCard(_ChatItem item) {
+  Widget _resourceCard(ChatItem item) {
     final resource = item.resource;
     if (resource == null) return const SizedBox.shrink();
     return Padding(
