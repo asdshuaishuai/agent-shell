@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -83,6 +84,96 @@ Future<void> showSubagentDetails(BuildContext context, SubagentInfo subagent) {
       return SlideTransition(position: offset, child: child);
     },
   );
+}
+
+/// Names every subagent on a phone, where the rail shows icons only. Picking
+/// one opens its detail window.
+Future<void> showSubagentList(
+  BuildContext pageContext,
+  List<SubagentInfo> subagents,
+) {
+  final s = AppStrings.current;
+  return showModalBottomSheet<void>(
+    context: pageContext,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.t('subagent.list'),
+                    style: Theme.of(sheetContext).textTheme.titleMedium,
+                  ),
+                ),
+                StatusPill(label: '${subagents.length}', color: AppColors.cyan),
+              ],
+            ),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              itemCount: subagents.length,
+              itemBuilder: (context, index) => _SubagentListTile(
+                subagent: subagents[index],
+                // The sheet is on its way out by then; the page outlives it.
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(showSubagentDetails(pageContext, subagents[index]));
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SubagentListTile extends StatelessWidget {
+  const _SubagentListTile({required this.subagent, required this.onTap});
+
+  final SubagentInfo subagent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = subagentColor(subagent.status);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            Icon(subagentIcon(subagent.status), size: 18, color: color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                subagent.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            const SizedBox(width: 8),
+            StatusPill(
+              label: subagentStatusLabel(subagent.status),
+              color: color,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class SubagentDetailView extends StatelessWidget {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/subagent.dart';
 import '../ui/app_theme.dart';
 import 'subagent_detail.dart';
@@ -14,11 +15,15 @@ class SubagentRail extends StatelessWidget {
     super.key,
     required this.subagents,
     required this.onSelect,
+    this.onShowAll,
     this.compact = false,
   });
 
   final List<SubagentInfo> subagents;
   final ValueChanged<SubagentInfo> onSelect;
+
+  /// Asks for the subagents the rail left out behind its "+N" chip.
+  final VoidCallback? onShowAll;
 
   /// Phones get a narrow status rail so the chat text is not covered.
   final bool compact;
@@ -59,18 +64,9 @@ class SubagentRail extends StatelessWidget {
               ),
             ),
           if (hidden > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface.withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                '+$hidden',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppColors.cyan,
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _showAllChip(theme, hidden),
             ),
         ],
       );
@@ -121,25 +117,64 @@ class SubagentRail extends StatelessWidget {
                 ),
               ),
             ),
-          if (hidden > 0)
-            Material(
-              color: theme.colorScheme.surface.withValues(alpha: 0.96),
-              elevation: 2,
-              shape: const StadiumBorder(),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Text(
-                  '+$hidden',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.cyan,
-                  ),
+          if (hidden > 0) _showAllChip(theme, hidden),
+        ],
+      ),
+    );
+  }
+
+  /// The "+N" chip: how many subagents are left out, and the way to reach
+  /// them. Compact keeps the 44pt target of the circles above it.
+  Widget _showAllChip(ThemeData theme, int hidden) {
+    final surface = theme.colorScheme.surface.withValues(alpha: 0.96);
+    final label = Text(
+      '+$hidden',
+      maxLines: 1,
+      style: theme.textTheme.labelSmall?.copyWith(color: AppColors.cyan),
+    );
+    return Tooltip(
+      message: onShowAll == null
+          ? null
+          : AppStrings.current.t('subagent.showAll', args: {'count': hidden}),
+      child: Material(
+        color: surface,
+        elevation: compact ? 3 : 2,
+        shape: compact
+            ? const CircleBorder()
+            : StadiumBorder(
+                side: BorderSide(
+                  color: theme.colorScheme.outline.withValues(alpha: 0.6),
                 ),
               ),
-            ),
-        ],
+        child: InkWell(
+          customBorder: compact ? const CircleBorder() : const StadiumBorder(),
+          onTap: onShowAll,
+          child: compact
+              ? SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ),
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 36),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: label,
+                    ),
+                  ),
+                ),
+        ),
       ),
     );
   }

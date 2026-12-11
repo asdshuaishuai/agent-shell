@@ -15,5 +15,8 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AgentShellLiveActivity") {
       LiveActivityPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AgentShellSecureStore") {
+      SecureStorePlugin.register(with: registrar)
+    }
   }
 }

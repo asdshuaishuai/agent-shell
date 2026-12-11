@@ -9,6 +9,8 @@ import '../a2ui/agent_catalog.dart';
 import '../l10n/app_strings.dart';
 
 import '../models/mini_app.dart';
+import 'bridge_agents.dart';
+import 'bridge_credentials.dart';
 import 'local_agents.dart';
 import 'transport_security.dart';
 
@@ -394,6 +396,12 @@ class AcpSession implements AgentSession {
     final client = _AcpClient(this);
     AcpStream stream;
     String workspace;
+    // A bridge token is sent as a header; the URL that reaches the socket is
+    // the one that was saved, and it holds no credential.
+    final headers = await BridgeCredentials.headersFor(
+      target ?? spec.target,
+      bridge: BridgeAgent.forTransport(spec.transport) != null,
+    );
 
     switch (spec.transport) {
       case AcpTransportKind.local:
@@ -444,8 +452,9 @@ class AcpSession implements AgentSession {
             spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path;
         stream = createWebSocketStream(
           target ?? spec.target,
-          options: const WebSocketStreamOptions(
+          options: WebSocketStreamOptions(
             maxMessageBytes: _maxTransportFrameBytes,
+            headers: headers.isEmpty ? null : headers,
           ),
         );
       case AcpTransportKind.http:
@@ -453,7 +462,8 @@ class AcpSession implements AgentSession {
             spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path;
         stream = createHttpStream(
           spec.target,
-          options: const HttpStreamOptions(
+          options: HttpStreamOptions(
+            headers: headers,
             maxMessageBytes: _maxTransportFrameBytes,
           ),
         );

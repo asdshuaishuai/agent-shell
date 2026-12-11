@@ -13,7 +13,10 @@ import '../ui/app_widgets.dart';
 import '../ui/haptics.dart';
 
 class ScanPage extends StatefulWidget {
-  const ScanPage({super.key});
+  const ScanPage({super.key, this.controller});
+
+  /// Camera controller to scan with; tests hand in one that fails on demand.
+  final MobileScannerController? controller;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -21,15 +24,23 @@ class ScanPage extends StatefulWidget {
 
 class _ScanPageState extends State<ScanPage>
     with SingleTickerProviderStateMixin {
-  final MobileScannerController _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
-    formats: const [BarcodeFormat.qrCode],
-  );
+  late final MobileScannerController _controller =
+      widget.controller ??
+      MobileScannerController(
+        detectionSpeed: DetectionSpeed.noDuplicates,
+        formats: const [BarcodeFormat.qrCode],
+      );
   late final AnimationController _scanLine;
 
   bool _handled = false;
   bool _switching = false;
   bool _cameraFailed = false;
+
+  /// A retry is under way, and whether the last one failed again. Starting
+  /// the camera clears its error first, so without these the error card would
+  /// look untouched after a failed retry.
+  bool _retrying = false;
+  bool _retryFailed = false;
 
   @override
   void initState() {
@@ -44,7 +55,7 @@ class _ScanPageState extends State<ScanPage>
     if (_cameraFailed) return;
     _cameraFailed = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_cameraFailed) return;
       _scanLine.stop();
       setState(() {});
     });
@@ -266,17 +277,36 @@ class _ScanPageState extends State<ScanPage>
   }
 
   Future<void> _retryCamera() async {
+    if (_retrying) return;
     unawaited(Haptics.tap());
+    setState(() {
+      _retrying = true;
+      _retryFailed = false;
+      // Starting clears the controller's error, so the error card is about
+      // to make way for the preview: the frame and the hint return with it.
+      _cameraFailed = false;
+    });
+    if (!_scanLine.isAnimating) _scanLine.repeat();
     try {
       await _controller.stop();
     } on Object {
       // Not started yet.
     }
+    Object? failure;
     try {
       await _controller.start();
     } on Object catch (error) {
-      debugPrint('AgentShell scanner retry failed: $error');
+      failure = error;
     }
+    if (!mounted) return;
+    // The controller keeps a camera failure to itself instead of throwing.
+    final failed = failure ?? _controller.value.error;
+    setState(() {
+      _retrying = false;
+      _cameraFailed = failed != null;
+      _retryFailed = failed != null;
+    });
+    if (failed != null) _scanLine.stop();
   }
 
   Widget _cameraError(MobileScannerException error) {
@@ -323,6 +353,14 @@ class _ScanPageState extends State<ScanPage>
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white60),
                   ),
+                  if (_retryFailed) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      s.t('scan.retryFailed'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white60),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   Wrap(
                     spacing: 8,
@@ -335,8 +373,17 @@ class _ScanPageState extends State<ScanPage>
                           child: Text(s.t('scan.openSettings')),
                         ),
                       OutlinedButton(
-                        onPressed: _retryCamera,
-                        child: Text(s.t('common.retry')),
+                        onPressed: _retrying ? null : _retryCamera,
+                        child: _retrying
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(s.t('common.retry')),
                       ),
                       TextButton(
                         onPressed: _close,

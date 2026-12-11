@@ -5,6 +5,7 @@ import 'dart:io';
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import 'acp_session.dart';
+import 'bridge_credentials.dart';
 import 'transport_security.dart';
 
 /// Client for StepCode's `step --sdk-stdio` protocol, exposed by the
@@ -22,6 +23,10 @@ class StepSession implements AgentSession {
   /// The SDK host binds MCP servers before it reads stdin; a slow or broken
   /// MCP server can delay the initialize response by 30s or more.
   static const _connectTimeout = Duration(seconds: 75);
+
+  /// The SDK host's bridge refuses frames past 8 MiB, so anything larger has
+  /// already been mangled on the way here.
+  static const _maxFrameChars = 16 * 1024 * 1024;
 
   final WebSocket _socket;
   final StreamController<AcpEvent> _events =
@@ -59,8 +64,12 @@ class StepSession implements AgentSession {
     if (spec == null || spec.transport != AcpTransportKind.step) {
       throw AcpException(AppStrings.current.t('acp.errorMissingConfig'));
     }
-    final socket = await WebSocket.connect(target ?? spec.target)
-        .timeout(_timeout);
+    final url = target ?? spec.target;
+    final socket = await WebSocket.connect(
+      url,
+      // The bridge token rides in a header, never in the saved URL.
+      headers: await BridgeCredentials.headersFor(url, bridge: true),
+    ).timeout(_timeout);
     final session = StepSession._(socket);
     try {
       await session._initialize();
@@ -241,9 +250,13 @@ class StepSession implements AgentSession {
 
   void _onFrame(dynamic data) {
     if (data is! String) return;
-    if (data.length > 16 * 1024 * 1024) {
-      // The framed transport has no size negotiation; drop absurd frames
-      // instead of letting jsonDecode allocate unbounded memory.
+    if (data.length > _maxFrameChars) {
+      // The transport has no size negotiation. Dropping the frame and reading
+      // on would leave the current turn waiting for a reply that never comes,
+      // so end the session with a visible error instead, as the ACP path
+      // does for an oversized message.
+      _fail(AppStrings.current.t('acp.errorFrameTooLarge'));
+      unawaited(dispose());
       return;
     }
     Map<String, dynamic> frame;

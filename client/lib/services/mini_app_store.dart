@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/mini_app.dart';
+import 'bridge_agents.dart';
+import 'bridge_credentials.dart';
 
 class MiniAppStore extends ChangeNotifier {
   static const _storageKey = 'mini_apps_v2';
@@ -36,13 +38,57 @@ class MiniAppStore extends ChangeNotifier {
       }
     }
     _loaded = true;
+    if (await _absorbTokens()) await _persist();
     notifyListeners();
   }
 
   Future<void> add(MiniApp app) async {
-    _apps.add(app);
+    _apps.add(await _withoutUrlToken(app));
     await _persist();
     notifyListeners();
+  }
+
+  /// Moves bridge tokens out of saved URLs, for apps added by an older build
+  /// that kept `?token=` in the URL. Returns whether anything changed.
+  Future<bool> _absorbTokens() async {
+    var changed = false;
+    for (var index = 0; index < _apps.length; index++) {
+      final cleaned = await _withoutUrlToken(_apps[index]);
+      if (!identical(cleaned, _apps[index])) {
+        _apps[index] = cleaned;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// The same app with its bridge token moved into the secret store.
+  ///
+  /// Only a bridge target is touched; another server may expect its own
+  /// `token` query parameter. When the store cannot be written the URL is
+  /// kept as it is, so the connection still has the token.
+  static Future<MiniApp> _withoutUrlToken(MiniApp app) async {
+    final spec = app.acp;
+    if (spec == null) return app;
+    final bridge =
+        BridgeAgent.forTransport(spec.transport) != null ||
+        BridgeAgent.isBridgeTarget(spec.target);
+    if (!bridge) return app;
+    final String target;
+    try {
+      target = await BridgeCredentials.absorbToken(spec.target, bridge: true);
+    } on Object {
+      return app;
+    }
+    if (target == spec.target) return app;
+    return app.copyWith(
+      acp: AcpSpec(
+        transport: spec.transport,
+        target: target,
+        args: spec.args,
+        cwd: spec.cwd,
+      ),
+    );
   }
 
   Future<void> remove(String id) async {

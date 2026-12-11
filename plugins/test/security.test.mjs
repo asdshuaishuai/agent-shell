@@ -105,14 +105,33 @@ test("closing a host whose client left before binding leaves no process behind",
 
 // --- request gate -----------------------------------------------------------
 
-test("loopback binds refuse browser origins unless explicitly allowed", async () => {
+test("loopback binds require the token and refuse browser origins unless explicitly allowed", async () => {
   await withEnv({}, () => {
     const auth = createAuth({ stateDir: join(tmpdir(), "agent-shell-no-token"), host: "127.0.0.1" });
-    assert.equal(auth.enforce, false);
+    // A loopback port is reachable by every process on the machine, so it is
+    // not anonymous any more.
+    assert.equal(auth.enforce, true);
     const evil = { headers: { origin: "https://evil.example", host: "127.0.0.1:8790" } };
     assert.equal(auth.check(new URL("http://127.0.0.1/zcode"), evil).status, 403);
     const native = { headers: { host: "127.0.0.1:8790" } };
+    assert.equal(auth.check(new URL("http://127.0.0.1/zcode"), native).status, 401);
+    native.headers.authorization = "Bearer " + auth.token;
     assert.equal(auth.check(new URL("http://127.0.0.1/zcode"), native).ok, true);
+  });
+});
+
+test("only a loopback bind can opt out of the token", async () => {
+  await withEnv({ AGENT_SHELL_REQUIRE_TOKEN: "0" }, () => {
+    assert.equal(createAuth({ host: "127.0.0.1" }).enforce, false);
+    assert.equal(createAuth({ host: "[::1]" }).enforce, false);
+    assert.equal(createAuth({ host: "0.0.0.0" }).enforce, true);
+    assert.equal(createAuth({ host: "192.168.1.8" }).enforce, true);
+  });
+  await withEnv({ AGENT_SHELL_REQUIRE_TOKEN: "false" }, () => {
+    assert.equal(createAuth({ host: "localhost" }).enforce, false);
+  });
+  await withEnv({ AGENT_SHELL_REQUIRE_TOKEN: "1" }, () => {
+    assert.equal(createAuth({ host: "127.0.0.1" }).enforce, true);
   });
 });
 
@@ -136,11 +155,12 @@ test("DNS rebinding against a loopback bind is refused through the Host header",
   await withEnv({}, () => {
     const auth = createAuth({ host: "localhost" });
     const url = new URL("http://127.0.0.1/zcode");
+    const signed = { authorization: "Bearer " + auth.token };
     for (const host of ["attacker.example:8790", "127.0.0.1.nip.io:8790", "localhost.evil:8790"]) {
-      assert.equal(auth.check(url, { headers: { host } }).status, 403, host);
+      assert.equal(auth.check(url, { headers: { host, ...signed } }).status, 403, host);
     }
     for (const host of ["localhost:8790", "LOCALHOST:8790", "127.0.0.1:8790", "[::1]:8790", "[0:0:0:0:0:0:0:1]:8790"]) {
-      assert.equal(auth.check(url, { headers: { host } }).ok, true, host);
+      assert.equal(auth.check(url, { headers: { host, ...signed } }).ok, true, host);
     }
     // A non-loopback bind does not police Host, it polices the token.
     const remote = createAuth({ host: "0.0.0.0" });
@@ -170,7 +190,6 @@ test("the token is accepted from the header, the sub-protocol or the query", asy
     );
     const query = new URL("http://10.0.0.2:8790/zcode?token=shared-secret-token");
     assert.equal(auth.check(query, { headers: {} }).ok, true);
-    assert.equal(auth.withToken("ws://10.0.0.2:8790/register").includes("token="), true);
   });
 });
 

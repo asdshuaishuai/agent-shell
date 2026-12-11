@@ -83,6 +83,143 @@ void main() {
     expect(find.text('Review the patch'), findsOneWidget);
   });
 
+  final many = [
+    for (var i = 1; i <= 6; i++)
+      SubagentInfo(
+        id: 's$i',
+        title: 'Subagent $i',
+        status: SubagentStatus.running,
+      ),
+  ];
+
+  testWidgets('the "+N" chip on phones asks for the subagents left out', (
+    tester,
+  ) async {
+    var asked = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: SubagentRail(
+              subagents: many,
+              compact: true,
+              onSelect: (_) {},
+              onShowAll: () => asked++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.byTooltip('Show all subagents (2)'), findsOneWidget);
+
+    await tester.tap(find.text('+2'));
+    await tester.pumpAndSettle();
+    expect(asked, 1);
+    // The same 44pt target as the subagent circles above it.
+    final ink = find.ancestor(
+      of: find.text('+2'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(ink.first), const Size(44, 44));
+  });
+
+  testWidgets('the "+N" chip on wide layouts asks for the rest too', (
+    tester,
+  ) async {
+    var asked = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: SubagentRail(
+              subagents: many,
+              onSelect: (_) {},
+              onShowAll: () => asked++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+3'), findsOneWidget);
+    await tester.tap(find.text('+3'));
+    await tester.pumpAndSettle();
+    expect(asked, 1);
+  });
+
+  testWidgets('the "+N" chip stays inside its circle at 2x text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: SubagentRail(
+                subagents: many,
+                compact: true,
+                onSelect: (_) {},
+                onShowAll: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final ink = find.ancestor(
+      of: find.text('+2'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(ink.first).width, lessThanOrEqualTo(44));
+  });
+
+  testWidgets('subagent list names every subagent and opens details', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                onPressed: () => showSubagentList(context, many),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Subagents'), findsOneWidget);
+    for (final subagent in many) {
+      expect(find.text(subagent.title), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Subagent 6'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Subagent details'), findsOneWidget);
+  });
+
   testWidgets('detail window shows prompt and result', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

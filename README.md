@@ -117,18 +117,16 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 105/105，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
-- 插件：`node --test plugins/test` 73/73，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例
+- Flutter：`flutter test` 167/167，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- 插件：`node --test plugins/test` 77/77，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
 - 安全：bridge token、Bun/Node Origin 校验（含 `[::1]` 等 IPv6 回环写法）、TLS 配置失败拒绝启动、ACP 方法白名单与参数剥离、被拒绝的方法直接回给客户端、目录里没有的工作区不启动进程、子进程不继承 bridge token、debug 日志集中脱敏
 
 ## 已知限制
 
-- bridge token 仍保存在客户端本地偏好设置中，后续应迁移到 Keychain/Keystore 并用 `Authorization` / WS 子协议传递
-- 桥接绑定 loopback 时默认不要求 token（同机零配置）。这意味着同一台机器上的其他系统用户也能直接驱动 Agent；多人共用的机器请设 `AGENT_SHELL_REQUIRE_TOKEN=1`（客户端与各插件都会自动读取本机 token）。默认值是否改为强制，留待 v0.2 决定
-- 首页文案仍把「ACP」当作一种接入方式的名称（「连接 ACP」「远程 / 本机 ACP」）；Agent 页面内已不出现该词
-- WebView 仍允许跨 http(s) 导航，`lastUrl` 的页面 JavaScript 持久化需要 origin 白名单
+- 桥接 token 默认强制（含 loopback）：客户端把 token 存在系统安全存储（iOS Keychain / macOS `0600` 文件），以 `Authorization: Bearer` 发送，不再出现在 URL 和偏好设置里；同机桥接由桌面端自动读取 `bridge-token`。只想在自己独占的机器上关掉时设 `AGENT_SHELL_REQUIRE_TOKEN=0`（仅对 loopback 生效）
+- WebView 仍允许跨 http(s) 导航；`lastUrl` 只持久化应用自身 origin 的地址，注入脚本也只在该 origin 执行
 - StepCode 的 host 按「工作区 + 任务」区分，不同任务各自一个进程；同一任务的第二个客户端会被拒绝（1013），不会并发恢复同一会话
 - 用量面板当前同步 Agent 上报的上下文/会话 Token；账号套餐额度（Token Plan / 5h / weekly）需要各 vendor 的第一方 quota API，尚未统一接入
 - 大 JSON / 工具输出仍可能在渲染时格式化；聊天记录有数量上限，但没有完整字节级配额

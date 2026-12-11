@@ -43,11 +43,22 @@ function encodeClientFrame(opcode, payload) {
  * `AGENT_SHELL_TLS_CERT`/`AGENT_SHELL_TLS_KEY` and the plugin shares the trust
  * anchor through `AGENT_SHELL_TLS_CA`.
  */
-export function connectWebSocket(url, { onText, onClose, timeoutMs = 10000 } = {}) {
+export function connectWebSocket(
+  url,
+  { onText, onClose, timeoutMs = 10000, headers = {} } = {},
+) {
   const target = new URL(url);
   if (target.protocol !== "ws:" && target.protocol !== "wss:") {
     throw new Error("only ws:// or wss:// is supported");
   }
+  const extraHeaders = Object.entries(headers).map(([name, value]) => {
+    // A header is one line of the handshake; a newline in it would inject
+    // a second request, and a colon in the name changes what the line means.
+    if (/[\r\n:]/.test(name) || /[\r\n]/.test(String(value))) {
+      throw new Error("invalid websocket handshake header");
+    }
+    return name + ": " + value;
+  });
   const secure = target.protocol === "wss:";
   const port = Number(target.port || (secure ? 443 : 80));
   const key = randomBytes(16).toString("base64");
@@ -216,6 +227,7 @@ export function connectWebSocket(url, { onText, onClose, timeoutMs = 10000 } = {
     [
       "GET " + target.pathname + target.search + " HTTP/1.1",
       "Host: " + target.hostname + ":" + port,
+      ...extraHeaders,
       "Upgrade: websocket",
       "Connection: Upgrade",
       "Sec-WebSocket-Key: " + key,

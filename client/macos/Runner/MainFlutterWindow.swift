@@ -8,6 +8,9 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
     RegisterGeneratedPlugins(registry: flutterViewController)
+    LiveActivityPlugin.register(
+      with: flutterViewController.registrar(forPlugin: "AgentShellLiveActivity")
+    )
 
     super.awakeFromNib()
 

@@ -23,6 +23,7 @@ import '../ui/haptics.dart';
 import '../models/mini_app.dart';
 import '../models/subagent.dart';
 import '../services/acp_session.dart';
+import '../services/bridge_credentials.dart';
 import '../services/step_session.dart';
 import '../services/live_activity_service.dart';
 import '../services/agent_workspaces.dart';
@@ -37,6 +38,7 @@ import '../widgets/subagent_detail.dart';
 import '../widgets/subagent_rail.dart';
 import '../widgets/usage_sheet.dart';
 import '../widgets/workspace_panel.dart';
+import 'add_dialogs.dart' show showBridgeTokenDialog;
 import 'workspace_picker_sheet.dart';
 
 part 'acp_chat_cards.dart';
@@ -45,11 +47,22 @@ const _demoSubagents = bool.fromEnvironment('DEMO_SUBAGENTS');
 const _demoOpenSubagent = bool.fromEnvironment('DEMO_OPEN_SUBAGENT');
 const _demoUsageSheet = bool.fromEnvironment('DEMO_USAGE_SHEET');
 
+/// Opens the session of a task for [app], on [target] when the caller picked
+/// a specific workspace.
+typedef AgentSessionFactory = Future<AgentSession> Function(
+  MiniApp app,
+  String? target,
+);
+
 class AcpMiniAppPage extends StatefulWidget {
   const AcpMiniAppPage({super.key, required this.app, this.initialPrompt});
 
   final MiniApp app;
   final String? initialPrompt;
+
+  /// Replaces the real agents while the page is under test.
+  @visibleForTesting
+  static AgentSessionFactory? debugSessionFactory;
 
   @override
   State<AcpMiniAppPage> createState() => _AcpMiniAppPageState();
@@ -170,6 +183,19 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   AgentWorkspaceIndex? _workspaceIndex;
   final SubagentTracker _subagents = SubagentTracker();
   String? _focusedSubagentId;
+
+  /// Bumped with every focus request from the rail, see [WorkspacePanel].
+  int _subagentFocusRevision = 0;
+
+  static const _maxTranscriptItems = 500;
+
+  /// Text the transcript may hold in total, in characters. Past it whole
+  /// turns are left out, oldest first, and a notice says how many.
+  static const _maxTranscriptChars = 400000;
+
+  /// Items left out by [_trimTranscript] since the transcript was last
+  /// cleared. While this is above zero the first item is the notice.
+  int _omittedItems = 0;
   bool? _sidebarExpandedOverride;
   int _connectEpoch = 0;
   bool _switchingTask = false;
@@ -181,6 +207,10 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
   bool _nearBottom = true;
   bool _hasNewBelow = false;
   String? _error;
+
+  /// The bridge answered 401/403: the token is missing or no longer valid,
+  /// which the user can fix in place instead of re-adding the app.
+  bool _authRejected = false;
   AcpUsage? _usage;
   int _turnInput = 0;
   int _turnOutput = 0;
@@ -272,6 +302,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     setState(() {
       _connecting = true;
       _error = null;
+      _authRejected = false;
     });
     try {
       final spec = widget.app.acp;
@@ -363,13 +394,19 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
         }
       }
 
-      final AgentSession session = isStep
-          ? await StepSession.connect(widget.app, target: stepTarget)
-          : await AcpSession.connect(
-              widget.app,
-              target: stepTarget,
-              preferLocal: true,
-            );
+      final AgentSession session;
+      final factory = AcpMiniAppPage.debugSessionFactory;
+      if (factory != null) {
+        session = await factory(widget.app, stepTarget);
+      } else if (isStep) {
+        session = await StepSession.connect(widget.app, target: stepTarget);
+      } else {
+        session = await AcpSession.connect(
+          widget.app,
+          target: stepTarget,
+          preferLocal: true,
+        );
+      }
       if (!mounted || epoch != _connectEpoch) {
         await session.dispose();
         return;
@@ -391,11 +428,53 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       }
     } on Object catch (error) {
       if (!mounted || epoch != _connectEpoch) return;
+      final rejected = BridgeCredentials.isAuthFailure(error);
       setState(() {
         _connecting = false;
-        _error = TransportSecurity.redactText(error.toString());
+        _authRejected = rejected;
+        _error = rejected
+            ? AppStrings.current.t('acp.errorBridgeToken')
+            : TransportSecurity.redactText(error.toString());
       });
     }
+  }
+
+  /// Starts over after a failed connection: the transcript and every derived
+  /// list belong to the attempt that failed.
+  Future<void> _retry() async {
+    _resetA2ui();
+    _subagents.clear();
+    _focusedSubagentId = null;
+    unawaited(LiveActivityService.clearApproval());
+    setState(() {
+      _error = null;
+      _items.clear();
+      _omittedItems = 0;
+      _workspaceFileCache.clear();
+      _invalidateWorkspace();
+    });
+    await _connect();
+  }
+
+  /// Asks for the bridge token again after the bridge refused the one sent.
+  Future<void> _updateBridgeToken() async {
+    final spec = widget.app.acp;
+    final uri = spec == null ? null : Uri.tryParse(spec.target);
+    if (spec == null || uri == null || uri.host.isEmpty) return;
+    final token = await showBridgeTokenDialog(context, target: spec.target);
+    if (token == null || !mounted) return;
+    try {
+      await BridgeCredentials.instance.save(uri, token);
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppStrings.current.t('bridge.tokenSaveFailed'))),
+      );
+      return;
+    }
+    if (!mounted) return;
+    unawaited(Haptics.success());
+    await _retry();
   }
 
   Future<void> _disposeSession() async {
@@ -459,6 +538,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
       unawaited(LiveActivityService.clearApproval());
       setState(() {
         _items.clear();
+        _omittedItems = 0;
         _subagents.clear();
         _focusedSubagentId = null;
         _usage = null;
@@ -641,10 +721,93 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
         _streaming = false;
       });
     }
-    if (_items.length > 500) {
-      _items.removeRange(0, _items.length - 500);
-    }
+    setState(_trimTranscript);
     _scrollToBottom();
+  }
+
+  /// Keeps the transcript within its item and text budgets.
+  ///
+  /// Whole turns go first, oldest first, so the conversation never starts in
+  /// the middle of an exchange; one notice counts what was left out. A turn
+  /// that is over the budget on its own is cut at its start instead, short of
+  /// any request that still waits for the user.
+  void _trimTranscript() {
+    final notice =
+        _omittedItems > 0 &&
+        _items.isNotEmpty &&
+        _items.first.kind == _ItemKind.system;
+    var start = notice ? 1 : 0;
+    var over =
+        _items.length - start > _maxTranscriptItems ||
+        _charsFrom(start) > _maxTranscriptChars;
+    if (!over) return;
+    var omitted = 0;
+    while (over) {
+      final nextTurn = _items.indexWhere(
+        (item) => item.kind == _ItemKind.user,
+        start + 1,
+      );
+      // Nothing after the last turn: it has to stay, cut if need be.
+      if (nextTurn < 0) break;
+      omitted += nextTurn - start;
+      start = nextTurn;
+      over =
+          _items.length - start > _maxTranscriptItems ||
+          _charsFrom(start) > _maxTranscriptChars;
+    }
+    if (over) {
+      final guard = _items.indexWhere(
+        (item) => item.kind == _ItemKind.permission,
+        start,
+      );
+      final limit = guard < 0 ? _items.length : guard;
+      var chars = _charsFrom(start);
+      var cut = start;
+      while (cut < limit &&
+          (_items.length - cut > _maxTranscriptItems ||
+              chars > _maxTranscriptChars)) {
+        chars -= _itemChars(_items[cut]);
+        cut++;
+      }
+      omitted += cut - start;
+      start = cut;
+    }
+    if (omitted == 0) return;
+    _items.removeRange(notice ? 1 : 0, start);
+    _omittedItems += omitted;
+    final text = AppStrings.current.t(
+      'acp.transcriptTrimmed',
+      args: {'count': _omittedItems},
+    );
+    if (notice) {
+      _items.first.text = text;
+    } else {
+      _items.insert(0, _ChatItem.system(text));
+    }
+    // The workspace lists are derived from the transcript.
+    _invalidateWorkspace();
+  }
+
+  int _charsFrom(int start) {
+    var chars = 0;
+    for (var i = start; i < _items.length; i++) {
+      chars += _itemChars(_items[i]);
+    }
+    return chars;
+  }
+
+  /// Text one item holds; binary payloads and image data are not counted.
+  static int _itemChars(_ChatItem item) {
+    var chars = item.text.length + (item.title?.length ?? 0);
+    for (final text in item.toolTexts) {
+      chars += text.length;
+    }
+    for (final diff in item.diffs) {
+      chars += (diff.oldText?.length ?? 0) + diff.newText.length;
+    }
+    if (item.rawInput case final String input) chars += input.length;
+    if (item.rawOutput case final String output) chars += output.length;
+    return chars;
   }
 
   /// Streams arrive as many small deltas. Appending and rebuilding per token
@@ -690,9 +853,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
           _streaming = true;
         }
       }
-      if (_items.length > 500) {
-        _items.removeRange(0, _items.length - 500);
-      }
+      _trimTranscript();
     });
     _scrollToBottom();
   }
@@ -965,6 +1126,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
                       operations: operations,
                       subagents: _subagents.items,
                       focusedSubagentId: _focusedSubagentId,
+                      focusRevision: _subagentFocusRevision,
                     ),
                   ),
                 ],
@@ -1051,10 +1213,31 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     if (wide) {
       // The right pane already owns the detail view; focus its card instead
       // of opening a second overlay.
-      setState(() => _focusedSubagentId = subagent.id);
+      _focusSubagent(subagent.id);
       return;
     }
     unawaited(showSubagentDetails(context, subagent));
+  }
+
+  /// Opens the subagents the rail folded into its "+N" chip: wide layouts
+  /// list them all in the workspace pane, so the first one left out is
+  /// focused there; phones get a list of their own.
+  void _openAllSubagents(bool wide) {
+    final items = _subagents.items;
+    if (items.isEmpty) return;
+    if (wide) {
+      _focusSubagent(items.length > 3 ? items[3].id : items.last.id);
+      return;
+    }
+    unawaited(showSubagentList(context, items));
+  }
+
+  /// Points the workspace pane at one subagent.
+  void _focusSubagent(String id) {
+    setState(() {
+      _focusedSubagentId = id;
+      _subagentFocusRevision++;
+    });
   }
 
   /// Tool calls, newest first, capped so the pane stays cheap to rebuild.
@@ -1272,20 +1455,15 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
                   const SizedBox(height: 12),
                   Text(_error!, textAlign: TextAlign.center),
                   const SizedBox(height: 16),
+                  if (_authRejected) ...[
+                    FilledButton.tonal(
+                      onPressed: _updateBridgeToken,
+                      child: Text(AppStrings.current.t('acp.updateToken')),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   FilledButton(
-                    onPressed: () {
-                      _resetA2ui();
-                      _subagents.clear();
-                      _focusedSubagentId = null;
-                      unawaited(LiveActivityService.clearApproval());
-                      setState(() {
-                        _error = null;
-                        _items.clear();
-                        _workspaceFileCache.clear();
-                        _invalidateWorkspace();
-                      });
-                      unawaited(_connect());
-                    },
+                    onPressed: () => unawaited(_retry()),
                     child: Text(AppStrings.current.t('common.retry')),
                   ),
                 ],
@@ -1307,8 +1485,11 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
     var topPadding = plan.isEmpty ? 8.0 : 56.0;
     if (subagents.isNotEmpty) {
       final limit = wide ? 3 : 4;
-      final count = subagents.length > limit ? limit : subagents.length;
-      final needed = (plan.isEmpty ? 8.0 : 56.0) + count * 44.0 + 8;
+      // Rows are 44pt with a 6pt gap, and a "+N" chip adds one.
+      final rows =
+          (subagents.length > limit ? limit : subagents.length) +
+          (subagents.length > limit ? 1 : 0);
+      final needed = (plan.isEmpty ? 8.0 : 56.0) + rows * 50.0 + 2;
       if (needed > topPadding) topPadding = needed;
     }
     return Stack(
@@ -1342,6 +1523,7 @@ class _AcpMiniAppPageState extends State<AcpMiniAppPage> {
             subagents: subagents,
             compact: !wide,
             onSelect: (subagent) => _openSubagent(subagent, wide),
+            onShowAll: () => _openAllSubagents(wide),
           ),
         ),
         Positioned(right: 16, bottom: 12, child: _jumpToLatestButton()),
@@ -1616,36 +1798,109 @@ class _JsonBlock extends StatelessWidget {
   final String label;
   final Object? value;
 
+  /// What a text layer can lay out without a stall. A longer value is shown
+  /// cut.
+  static const _maxChars = 20000;
+
+  /// A structure past this estimate is not formatted at all: encoding it
+  /// would build a string the UI then throws away.
+  static const _formatBudget = 1024 * 1024;
+
   @override
   Widget build(BuildContext context) {
-    final text = value is String
-        ? value as String
-        : const JsonEncoder.withIndent('  ').convert(value);
+    final shown = _displayText();
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
+          Text(label, style: theme.textTheme.labelSmall),
           const SizedBox(height: 4),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              color: theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(8),
             ),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SelectableText(
-                text,
+                shown.text,
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),
           ),
+          if (shown.truncated) ...[
+            const SizedBox(height: 4),
+            Text(
+              AppStrings.current.t('acp.valueTruncated'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  ({String text, bool truncated}) _displayText() {
+    final s = AppStrings.current;
+    final value = this.value;
+    if (value is String) return _cut(value);
+    if (!_withinBudget(value)) {
+      return (text: s.t('acp.valueTooLarge'), truncated: true);
+    }
+    try {
+      return _cut(const JsonEncoder.withIndent('  ').convert(value));
+    } on Object {
+      // Not encodable after all: show what Dart makes of it.
+      return _cut('$value');
+    }
+  }
+
+  static ({String text, bool truncated}) _cut(String text) {
+    if (text.length <= _maxChars) return (text: text, truncated: false);
+    var end = _maxChars;
+    // Never split a surrogate pair in half.
+    if ((text.codeUnitAt(end - 1) & 0xFC00) == 0xD800) end--;
+    return (text: text.substring(0, end), truncated: true);
+  }
+
+  /// Walks [value] until it is certainly within the budget, or past it.
+  static bool _withinBudget(Object? value) {
+    var budget = _formatBudget;
+    bool walk(Object? node, int depth) {
+      if (depth > 40) return false;
+      switch (node) {
+        case String text:
+          budget -= text.length + 2;
+        case Map map:
+          budget -= 2 + map.length * 2;
+          if (budget < 0) return false;
+          for (final entry in map.entries) {
+            if (!walk(entry.key, depth + 1) || !walk(entry.value, depth + 1)) {
+              return false;
+            }
+          }
+        case List list:
+          budget -= 2 + list.length * 2;
+          if (budget < 0) return false;
+          for (final item in list) {
+            if (!walk(item, depth + 1)) return false;
+          }
+        case null || num _ || bool _:
+          budget -= 8;
+        default:
+          // Encoded through toJson or toString, whichever the encoder finds.
+          budget -= 16;
+      }
+      return budget >= 0;
+    }
+
+    return walk(value, 0);
   }
 }
 

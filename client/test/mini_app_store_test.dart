@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:agent_shell_mvp/models/mini_app.dart';
 import 'package:agent_shell_mvp/services/mini_app_store.dart';
+import 'package:agent_shell_mvp/services/secure_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -168,4 +171,112 @@ void main() {
     await store.insertAt(index, app('b'));
     expect(store.apps.map((item) => item.id), ['a', 'b', 'c']);
   });
+
+  group('bridge tokens', () {
+    late MemorySecureStore secrets;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      secrets = MemorySecureStore();
+      secureStoreForTesting = secrets;
+    });
+
+    tearDown(() => secureStoreForTesting = null);
+
+    MiniApp app(
+      String target, {
+      AcpTransportKind kind = AcpTransportKind.step,
+    }) => MiniApp(
+      id: 'bridge',
+      name: 'StepCode',
+      kind: MiniAppKind.acp,
+      accentHex: '#D97706',
+      acp: AcpSpec(transport: kind, target: target),
+    );
+
+    test('a token in a saved bridge URL moves into the secret store', () async {
+      SharedPreferences.setMockInitialValues({
+        'mini_apps_v2': jsonEncode([
+          app('ws://192.168.1.10:8790/step?token=abc&cwd=/tmp').toJson(),
+        ]),
+      });
+      final store = MiniAppStore();
+      await store.load();
+      expect(
+        store.apps.single.acp?.target,
+        'ws://192.168.1.10:8790/step?cwd=/tmp',
+      );
+      expect(await secrets.read('bridge-token:192.168.1.10:8790'), 'abc');
+
+      // And it is written back without the token.
+      final reloaded = MiniAppStore();
+      await reloaded.load();
+      expect(reloaded.apps.single.acp?.target, isNot(contains('token')));
+    });
+
+    test('adding a bridge app stores its token instead of its URL', () async {
+      final store = MiniAppStore();
+      await store.load();
+      await store.add(app('wss://192.168.1.10:8790/step?token=abc'));
+      expect(store.apps.single.acp?.target, 'wss://192.168.1.10:8790/step');
+      expect(await secrets.read('bridge-token:192.168.1.10:8790'), 'abc');
+    });
+
+    test(
+      'a generic app addressing a bridge by path moves its token too',
+      () async {
+        final store = MiniAppStore();
+        await store.load();
+        await store.add(
+          app(
+            'ws://192.168.1.10:8790/dsh?token=abc',
+            kind: AcpTransportKind.websocket,
+          ),
+        );
+        expect(store.apps.single.acp?.target, 'ws://192.168.1.10:8790/dsh');
+        expect(await secrets.read('bridge-token:192.168.1.10:8790'), 'abc');
+      },
+    );
+
+    test("another server's own token parameter stays in its URL", () async {
+      final store = MiniAppStore();
+      await store.load();
+      await store.add(
+        app(
+          'wss://agent.example/ws?token=abc',
+          kind: AcpTransportKind.websocket,
+        ),
+      );
+      expect(store.apps.single.acp?.target, 'wss://agent.example/ws?token=abc');
+      expect(secrets.isEmpty, isTrue);
+    });
+
+    test(
+      'keeps the token in the URL when the secret store is sealed',
+      () async {
+        secureStoreForTesting = _SealedStore();
+        final store = MiniAppStore();
+        await store.load();
+        await store.add(app('wss://192.168.1.10:8790/step?token=abc'));
+        expect(
+          store.apps.single.acp?.target,
+          'wss://192.168.1.10:8790/step?token=abc',
+        );
+      },
+    );
+  });
+}
+
+/// A store that refuses every write, as a locked or unavailable keychain would.
+class _SealedStore implements SecureStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<void> write(String key, String value) async {
+    throw StateError('sealed');
+  }
+
+  @override
+  Future<void> delete(String key) async {}
 }

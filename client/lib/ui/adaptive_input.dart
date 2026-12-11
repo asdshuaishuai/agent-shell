@@ -18,6 +18,10 @@ bool useInputSheet(BuildContext context) {
 ///
 /// [onSubmit] validates and builds the result. Returning `null` keeps the
 /// form open, so callers can use their existing `Form.validate()` logic.
+///
+/// Text controllers used by the form are handed over with [controllers] and
+/// disposed here: the route is still built while it animates out, so they
+/// must outlive the `pop`.
 Future<T?> showAdaptiveForm<T>({
   required BuildContext context,
   required String title,
@@ -25,9 +29,12 @@ Future<T?> showAdaptiveForm<T>({
   required String submitLabel,
   required FutureOr<T?> Function() onSubmit,
   String? cancelLabel,
+  List<TextEditingController> controllers = const [],
 }) {
   final cancel =
       cancelLabel ?? MaterialLocalizations.of(context).cancelButtonLabel;
+  Widget form(BuildContext routeContext) =>
+      _FormScope(controllers: controllers, child: formBuilder(routeContext));
   var submitted = false;
   Future<void> submit(BuildContext routeContext) async {
     if (submitted) return;
@@ -42,7 +49,7 @@ Future<T?> showAdaptiveForm<T>({
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
-        content: SingleChildScrollView(child: formBuilder(dialogContext)),
+        content: SingleChildScrollView(child: form(dialogContext)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
@@ -75,7 +82,7 @@ Future<T?> showAdaptiveForm<T>({
             children: [
               Text(title, style: Theme.of(sheetContext).textTheme.titleLarge),
               const SizedBox(height: 18),
-              formBuilder(sheetContext),
+              form(sheetContext),
               const SizedBox(height: 22),
               Row(
                 children: [
@@ -100,4 +107,30 @@ Future<T?> showAdaptiveForm<T>({
       );
     },
   );
+}
+
+/// Releases the text controllers of a form once that form leaves the tree.
+class _FormScope extends StatefulWidget {
+  const _FormScope({required this.controllers, required this.child});
+
+  final List<TextEditingController> controllers;
+  final Widget child;
+
+  @override
+  State<_FormScope> createState() => _FormScopeState();
+}
+
+class _FormScopeState extends State<_FormScope> {
+  // Fields are unmounted before their parent, so no field is left holding a
+  // controller that is already gone.
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

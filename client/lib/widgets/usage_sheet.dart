@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
+import '../ui/adaptive_input.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_widgets.dart';
 
@@ -10,7 +11,9 @@ String _formatTokens(int count) {
   return '$count';
 }
 
-/// Context-window and session-token summary for the current Agent.
+/// Context-window and session-token summary for the current Agent. Phones
+/// get a bottom sheet; tablets and desktop get a dialog in the middle of the
+/// window, above the pill that opened it.
 Future<void> showUsageSheet(
   BuildContext context, {
   required int contextUsed,
@@ -23,70 +26,87 @@ Future<void> showUsageSheet(
   int thoughtTokens = 0,
 }) {
   final s = AppStrings.current;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.data_usage_rounded, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        s.t('usage.title'),
-                        style: Theme.of(sheetContext).textTheme.titleLarge,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: s.t('common.close'),
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _ContextCard(used: contextUsed, size: contextSize),
-                if (totalTokens > 0 ||
-                    inputTokens > 0 ||
-                    outputTokens > 0 ||
-                    cachedReadTokens > 0 ||
-                    cachedWriteTokens > 0 ||
-                    thoughtTokens > 0) ...[
-                  const SizedBox(height: 16),
-                  _SessionTotals(
-                    input: inputTokens,
-                    output: outputTokens,
-                    total: totalTokens,
-                    cachedRead: cachedReadTokens,
-                    cachedWrite: cachedWriteTokens,
-                    thought: thoughtTokens,
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Text(
-                  s.t('usage.note'),
-                  style: Theme.of(sheetContext).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(sheetContext).colorScheme.onSurface
-                        .withValues(alpha: 0.5),
-                    height: 1.4,
-                  ),
-                ),
-              ],
+
+  Widget content(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          const Icon(Icons.data_usage_rounded, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              s.t('usage.title'),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          IconButton(
+            tooltip: s.t('common.close'),
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      _ContextCard(used: contextUsed, size: contextSize),
+      if (totalTokens > 0 ||
+          inputTokens > 0 ||
+          outputTokens > 0 ||
+          cachedReadTokens > 0 ||
+          cachedWriteTokens > 0 ||
+          thoughtTokens > 0) ...[
+        const SizedBox(height: 16),
+        _SessionTotals(
+          input: inputTokens,
+          output: outputTokens,
+          total: totalTokens,
+          cachedRead: cachedReadTokens,
+          cachedWrite: cachedWriteTokens,
+          thought: thoughtTokens,
+        ),
+      ],
+      const SizedBox(height: 14),
+      Text(
+        s.t('usage.note'),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+          height: 1.4,
+        ),
+      ),
+    ],
+  );
+
+  if (useInputSheet(context)) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: content(sheetContext),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      // A dialog is as wide as its content wants to be; without a ceiling a
+      // wide window would stretch the summary across all of it.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 520),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 24),
+        child: content(dialogContext),
       ),
     ),
   );

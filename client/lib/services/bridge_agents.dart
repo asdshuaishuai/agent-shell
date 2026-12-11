@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/mini_app.dart';
+import 'bridge_credentials.dart';
 
 /// One agent exposed by the unified Agent Shell bridge plugin.
 ///
@@ -157,6 +158,27 @@ class BridgeAgent {
     _ => null,
   };
 
+  /// The agent a URL points at, when its path is one of ours on a bridge.
+  ///
+  /// A generic WebSocket app can address a bridge agent by path (for example
+  /// `ws://host:8790/dsh`) without carrying the agent's transport kind.
+  static BridgeAgent? forPath(String? path) {
+    if (path == null) return null;
+    for (final agent in all) {
+      if (agent.path == path) return agent;
+    }
+    return null;
+  }
+
+  /// Whether a URL addresses a bridge agent by its path, as a generic
+  /// WebSocket app can (`ws://host:8790/dsh`). Only a bridge target uses a
+  /// bridge token.
+  static bool isBridgeTarget(String target) {
+    final uri = Uri.tryParse(target.trim());
+    if (uri == null) return false;
+    return forPath(uri.path) != null;
+  }
+
   String url(String host, {int port = defaultPort}) => 'ws://$host:$port$path';
 
   String get loopbackUrl => url('127.0.0.1');
@@ -175,17 +197,16 @@ class BridgeProbeResult {
 
   final Set<String> agents;
 
-  /// Token from `~/.agent-shell/bridge-token` when the bridge requires auth.
+  /// Token read from `~/.agent-shell/bridge-token` when the local bridge
+  /// answered with it. It is offered to the credential store, never put in a
+  /// URL.
   final String? token;
 
   bool has(BridgeAgent agent) => agents.contains(agent.id);
 
-  String urlFor(BridgeAgent agent) {
-    final url = '$endpoint${agent.path}';
-    final value = token;
-    if (value == null || value.isEmpty) return url;
-    return '$url?token=${Uri.encodeQueryComponent(value)}';
-  }
+  /// The agent's WebSocket URL on this bridge. Carries no token: the client
+  /// sends it as a header, looked up by host and port.
+  String urlFor(BridgeAgent agent) => '$endpoint${agent.path}';
 }
 
 /// Looks for a bridge plugin listening on loopback.
@@ -194,33 +215,18 @@ class BridgeProbeResult {
 /// agents it exposes, so a local connection can be pre-filled with 127.0.0.1
 /// instead of asking the user to type an address.
 class BridgeProbe {
-  /// Desktop builds can read the bridge token the plugins generated. Mobile
-  /// builds cannot, so a strict bridge is paired by pasting the token once.
-  static Future<String?> _localToken() async {
-    if (Platform.isIOS || Platform.isAndroid) return null;
-    final home = Platform.environment['HOME'];
-    if (home == null || home.isEmpty) return null;
-    try {
-      final token = await File('$home/.agent-shell/bridge-token')
-          .readAsString()
-          .timeout(const Duration(milliseconds: 300));
-      final trimmed = token.trim();
-      if (trimmed.isEmpty || trimmed.length > 512) return null;
-      return trimmed;
-    } on Object {
-      return null;
-    }
-  }
-
   static Future<Map<String, dynamic>?> _health(
     HttpClient client,
     int port,
     String? token,
     Duration timeout,
   ) async {
-    final uri = Uri.parse('http://127.0.0.1:$port/health')
-        .replace(queryParameters: token == null ? null : {'token': token});
+    final uri = Uri.parse('http://127.0.0.1:$port/health');
     final request = await client.getUrl(uri);
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    if (token != null && token.isNotEmpty) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
     final response = await request.close().timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
       await response.drain();
@@ -237,12 +243,17 @@ class BridgeProbe {
   }) async {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
-      var token = await _localToken();
+      // Desktop builds can read the token the local plugins generated;
+      // mobile builds cannot and pair by pasting it once instead.
+      var token = await BridgeCredentials.localToken();
       var decoded = await _health(client, port, token, timeout);
       if (decoded == null && token != null) {
         // The file may exist while the bridge is still anonymous.
-        token = null;
-        decoded = await _health(client, port, null, timeout);
+        final anonymous = await _health(client, port, null, timeout);
+        if (anonymous != null) {
+          token = null;
+          decoded = anonymous;
+        }
       }
       if (decoded == null) return null;
       final rawAgents = decoded['agents'];

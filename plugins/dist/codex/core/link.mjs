@@ -20,11 +20,13 @@ export async function connectHub({ endpoint, createAdapter, log, debug = false, 
   let gone = false;
   let onGone = null;
 
+  // The token travels in a header, never in the URL: request lines end up in
+  // proxy and debug logs far more often than headers do.
   const target = new URL(endpoint + REGISTER_PATH);
   const { token } = loadBridgeToken(stateDir);
-  if (token) target.searchParams.set("token", token);
 
   const socket = await connectWebSocket(target.toString(), {
+    headers: token ? { authorization: "Bearer " + token } : {},
     onText: (text) => handleText(text),
     onClose: () => finish(),
   });

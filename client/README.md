@@ -182,12 +182,13 @@ iOS 链接 `iroh_flutter` 时需要在 Podfile 的 `iroh_flutter` target 补 `-l
 配套防护：
 
 - **本机直连**：macOS 上 `mcode` / `dsh` / `claude` / `codex` 的 loopback 目标优先用本地 stdio 启动（`mcode acp`、`dsh --profile acp`、npx ACP 适配器），不经过 8790；启动失败自动回退本机桥接。LAN 和公网才走桥接 + token/TLS。
-- 桥接 token 存在 `~/.agent-shell/bridge-token`（0600），非 loopback 自动强制；macOS 客户端探测 `127.0.0.1:8790` 时会自动读入，手机端把 `?token=` 加进 URL 配对一次。
-- ACP 单条消息上限 16 MiB（`acp_dart` 的 `maxMessageBytes`）；Step 帧超过 16 MiB 直接丢弃。
+- 桥接 token 默认强制（含 loopback）。客户端把 token 存在系统安全存储（iOS Keychain；macOS 为应用支持目录下的 `0600` 文件，测试用内存实现），按「主机:端口」区分，以 `Authorization: Bearer` 发送：桌面端连接本机 loopback 桥接时自动读取 `~/.agent-shell/bridge-token`，手机端在添加对话框的 Token 栏粘贴一次。旧版本存进 URL 的 `?token=` 会在加载时迁入安全存储并从 URL 删除；桥接拒绝 token 时，会话页给出「更新 token」入口。
+- ACP 单条消息上限 16 MiB（`acp_dart` 的 `maxMessageBytes`）；Step 帧超过 16 MiB 时会话报错结束，而不是静默丢弃。
 - ACP stderr 诊断和图标下载日志会脱敏 `token/key/secret/code/password` 及 URL userinfo。
 - WebView 在 release 关闭 Inspector，Cookies 不再跨小应用共享；非 http(s) 外链只允许 `mailto/tel/sms` 且需确认，其他 scheme 直接拦截。
 - Tether 的 iroh 隧道本身是加密 QUIC；本地 HTTP 代理改为随机端口 + 每次启动的新 token，首个请求用路径 token 换 HttpOnly Cookie，其他本机进程无法直接复用注入的登录态。
-- 存储侧仍是 SharedPreferences；token/pairing 的 Keychain/Keystore 迁移列在后续项，不在本版范围。
+- 应用列表仍是 SharedPreferences；桥接 token 已迁到系统安全存储。Tether 配对串仍在应用列表里。
+- 对话记录有上限：500 条或约 40 万字符，超出后从最早的完整轮次开始省略，并在顶部提示省略了多少条；待审批的请求不会被省略。工具详情里的超大 JSON 在格式化前截断并标注。
 
 ## 小应用模型
 
@@ -302,7 +303,7 @@ StepCode 的 `step --sdk-stdio` 使用 `step-agent-sdk` v1：4 字节大端长�
 
 桌面端是 Electron，插件会自动用已安装的 `~/.stepcode/bin/step` 作为 SDK host。SDK host 启动时会先绑定 MCP servers，配置里有超时的 MCP 时 `initialize` 可能要 30 秒左右，App 侧超时已放宽到 75 秒。
 
-App 里 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`。局域网：启动 StepCode 时设 `AGENT_SHELL_BRIDGE_HOST=0.0.0.0`（默认只绑 loopback）。
+App 里 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`，并在 Token 栏粘贴那台电脑上的 `~/.agent-shell/bridge-token`（本机桥接在 macOS 上会自动读取）。局域网：启动 StepCode 时设 `AGENT_SHELL_BRIDGE_HOST=0.0.0.0`（默认只绑 loopback）。
 
 ### 多工作区（不按工作区堆 host）
 

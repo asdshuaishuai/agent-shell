@@ -30,14 +30,23 @@ void main() {
     );
   });
 
+  test('the catalog URL never carries the bridge token', () {
+    final uri = AgentWorkspaceClient.workspaceEndpoint(
+      'ws://host:8790/step?token=abc',
+      agent: 'step',
+    );
+    expect(uri.toString(), 'http://host:8790/workspaces?agent=step');
+    expect(uri.queryParameters.containsKey('token'), isFalse);
+  });
+
   test('adds workspace and task without dropping existing query', () {
     final url = AgentWorkspaceClient.withSelection(
-      'ws://host:8790/step?token=abc&cwd=/old',
+      'ws://host:8790/step?region=abc&cwd=/old',
       cwd: '/Volumes/dev/app',
       sessionId: 'sess_1',
     );
     final uri = Uri.parse(url);
-    expect(uri.queryParameters['token'], 'abc');
+    expect(uri.queryParameters['region'], 'abc');
     expect(uri.queryParameters['cwd'], '/Volumes/dev/app');
     expect(uri.queryParameters['session'], 'sess_1');
   });

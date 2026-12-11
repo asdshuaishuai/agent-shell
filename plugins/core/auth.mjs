@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { isIPv6 } from "node:net";
 
-import { envFlag, envStr, homeDir } from "./env.mjs";
+import { envStr, homeDir } from "./env.mjs";
 
 export const TOKEN_FILE = "bridge-token";
 
@@ -97,18 +97,32 @@ function canonicalV6(text) {
 }
 
 /**
+ * Whether a loopback bind still asks for the token.
+ *
+ * On by default: a loopback port is reachable by every process of every user
+ * on the machine, and it starts agents with the owner's file access.
+ * `AGENT_SHELL_REQUIRE_TOKEN=0` restores anonymous loopback access for a
+ * single-user machine whose clients cannot send a token. A bind that leaves
+ * the machine always requires the token, whatever this says.
+ */
+export function loopbackTokenRequired() {
+  const value = envStr("AGENT_SHELL_REQUIRE_TOKEN").trim().toLowerCase();
+  if (value === "") return true;
+  return !["0", "false", "no", "off"].includes(value);
+}
+
+/**
  * Request gate for HTTP catalogs and WebSocket upgrades.
  *
- * - Loopback binds accept native clients without a token by default, but any
- *   browser `Origin` is rejected so a web page cannot drive local agents.
- * - Non-loopback binds always require the token; set
- *   `AGENT_SHELL_REQUIRE_TOKEN=1` to require it on loopback too.
+ * - Every bind requires the token; only loopback can opt out, see
+ *   [loopbackTokenRequired].
+ * - Any browser `Origin` is rejected so a web page cannot drive local agents.
  * - `AGENT_SHELL_ALLOWED_ORIGINS=https://app.example` opts browser clients in.
  */
 export function createAuth({ stateDir, host, log } = {}) {
   const { token, file } = loadBridgeToken(stateDir);
   const loopback = isLoopbackHost(host);
-  const enforce = envFlag("AGENT_SHELL_REQUIRE_TOKEN") || !loopback;
+  const enforce = !loopback || loopbackTokenRequired();
   const allowedOrigins = envStr("AGENT_SHELL_ALLOWED_ORIGINS")
     .split(",")
     .map((value) => value.trim())
@@ -141,13 +155,6 @@ export function createAuth({ stateDir, host, log } = {}) {
     enforce,
     check,
     tokenFrom,
-    /** Appends `?token=` for plugin-to-hub registration. */
-    withToken(endpoint) {
-      if (!token) return endpoint;
-      const url = new URL(endpoint);
-      url.searchParams.set("token", token);
-      return url.toString();
-    },
   };
 }
 

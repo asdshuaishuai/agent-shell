@@ -100,7 +100,9 @@ void main() {
     expect(find.text('ZCode Plugin'), findsOneWidget);
   });
 
-  testWidgets('connect sheet lists all named agents and ACP', (tester) async {
+  testWidgets('connect sheet lists named agents and generic connections', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     await pumpHome(tester);
 
@@ -114,7 +116,7 @@ void main() {
     expect(find.text('Claude Code'), findsOneWidget);
     expect(find.text('Codex'), findsOneWidget);
     expect(find.text('Web URL'), findsOneWidget);
-    expect(find.text('Remote ACP'), findsOneWidget);
-    expect(find.text('Local ACP'), findsOneWidget);
+    expect(find.text('Remote agent'), findsOneWidget);
+    expect(find.text('Local agent'), findsOneWidget);
   });
 }

@@ -41,6 +41,8 @@ void main() {
     double width = 264,
     double scale = 1,
     ValueChanged<AgentTaskInfo>? onTask,
+    AgentWorkspaceIndex? catalog,
+    String? selectedTask,
   }) => MaterialApp(
     theme: buildAppTheme(Brightness.light),
     home: MediaQuery(
@@ -58,11 +60,11 @@ void main() {
             connected: true,
             expanded: expanded,
             canExpand: true,
-            index: index,
-            selection: const WorkspaceSelection(
+            index: catalog ?? index,
+            selection: WorkspaceSelection(
               cwd: '/Users/test/projects/agent_shell_mvp',
               workspaceName: 'agent_shell_mvp',
-              sessionId: 'session-1',
+              sessionId: selectedTask ?? 'session-1',
             ),
             onToggle: () {},
             onBack: () {},
@@ -91,6 +93,58 @@ void main() {
 
     await tester.tap(find.text('Fix the workspace pane'));
     expect(picked?.id, 'session-1');
+  });
+
+  final longCatalog = AgentWorkspaceIndex(
+    workspaces: [
+      AgentWorkspaceInfo(
+        cwd: '/Users/test/projects/long_history',
+        name: 'long_history',
+        sessionCount: 15,
+        sessions: [
+          for (var i = 1; i <= 15; i++)
+            AgentTaskInfo(id: 'long-$i', name: 'Task $i'),
+        ],
+      ),
+      AgentWorkspaceInfo(
+        cwd: '/Users/test/projects/deepcodeUI',
+        name: 'deepcodeUI',
+        sessionCount: 1,
+        sessions: const [
+          AgentTaskInfo(id: 'session-3', name: 'Design the app'),
+        ],
+      ),
+    ],
+  );
+
+  testWidgets('a long task list folds behind "Show all"', (tester) async {
+    await tester.pumpWidget(build(expanded: true, catalog: longCatalog));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Task 12'), findsOneWidget);
+    expect(find.text('Task 13'), findsNothing);
+    expect(find.text('Show all (15)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Show all (15)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show all (15)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Task 13'), findsOneWidget);
+    expect(find.text('Task 15'), findsOneWidget);
+    expect(find.text('Show all (15)'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the task in use is never one of the folded tasks', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      build(expanded: true, catalog: longCatalog, selectedTask: 'long-15'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Task 15'), findsOneWidget);
+    expect(find.text('Show all (15)'), findsNothing);
   });
 
   testWidgets('expanded sidebar survives 2x text at its fixed width', (

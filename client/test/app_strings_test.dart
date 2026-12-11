@@ -49,6 +49,8 @@ void main() {
       'acp.errorLocalNotFound',
       'acp.errorUnsupported',
       'acp.errorNotConnected',
+      'acp.errorBridgeToken',
+      'acp.updateToken',
       'acp.demoName',
     ];
     for (final values in AppStrings.values.values) {
@@ -64,6 +66,52 @@ void main() {
       expect(values['local.dshName'], 'DeepSeek Harness');
     }
   });
+
+  test(
+    'home connection copy names agents, not the protocol or a short name',
+    () {
+      const keys = [
+        'home.subtitleEmpty',
+        'home.emptyBody',
+        'home.menuAcpRemote',
+        'home.menuAcpLocal',
+        'home.chooseDsh',
+        'home.dshLocal',
+        'home.dshRemoteAcp',
+        'home.addAcpTitle',
+        'home.addAcpRemote',
+        'home.addAcpLocal',
+        'home.addAcpLocalHint',
+        'home.noLocalAcpTitle',
+        'home.localAcpFailed',
+        'home.selectLocalAcp',
+        'home.addAcpAppTitle',
+        'home.localAcp',
+        'addAcp.title',
+        'addAcp.url',
+        'local.nodeMissing',
+      ];
+      final shortName = RegExp(r'\bdsh\b', caseSensitive: false);
+      for (final language in AppStrings.values.keys) {
+        final values = AppStrings.values[language]!;
+        for (final key in keys) {
+          final text = values[key]!;
+          expect(
+            text.toUpperCase(),
+            isNot(contains('ACP')),
+            reason: '$language:$key names the protocol instead of an agent',
+          );
+          expect(
+            shortName.hasMatch(text),
+            isFalse,
+            reason: '$language:$key uses a short name for DeepSeek Harness',
+          );
+        }
+        expect(values['home.menuAcpRemote']!.toLowerCase(), contains('agent'));
+        expect(values['home.menuAcpLocal']!.toLowerCase(), contains('agent'));
+      }
+    },
+  );
 
   test('locale resolution maps scripts and regions', () {
     expect(AppStrings.forLocale(const Locale('zh')).language, 'zh');

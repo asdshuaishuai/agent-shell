@@ -328,8 +328,12 @@ class AgentSidebar extends StatelessWidget {
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
                     itemCount: workspaces.length,
-                    itemBuilder: (context, index) =>
-                        _workspaceSection(context, workspaces[index]),
+                    itemBuilder: (context, index) => _WorkspaceSection(
+                      workspace: workspaces[index],
+                      selection: selection,
+                      onSelectWorkspace: onSelectWorkspace,
+                      onSelectTask: onSelectTask,
+                    ),
                   ),
           ),
           Padding(
@@ -368,10 +372,50 @@ class AgentSidebar extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _workspaceSection(BuildContext context, AgentWorkspaceInfo workspace) {
+/// One workspace and its tasks. Tasks beyond the first fold stay hidden
+/// until the user asks for them, so a long history does not push the other
+/// workspaces out of sight.
+class _WorkspaceSection extends StatefulWidget {
+  const _WorkspaceSection({
+    required this.workspace,
+    required this.selection,
+    required this.onSelectWorkspace,
+    required this.onSelectTask,
+  });
+
+  final AgentWorkspaceInfo workspace;
+  final WorkspaceSelection? selection;
+  final ValueChanged<AgentWorkspaceInfo> onSelectWorkspace;
+  final void Function(AgentWorkspaceInfo workspace, AgentTaskInfo task)
+  onSelectTask;
+
+  static const _fold = 12;
+
+  @override
+  State<_WorkspaceSection> createState() => _WorkspaceSectionState();
+}
+
+class _WorkspaceSectionState extends State<_WorkspaceSection> {
+  bool _showAll = false;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = AppStrings.current;
+    final workspace = widget.workspace;
+    final selection = widget.selection;
+    final onSelectWorkspace = widget.onSelectWorkspace;
+    final onSelectTask = widget.onSelectTask;
+    final tasks = workspace.sessions;
+    // The task in use is never one of the hidden ones.
+    final selectedHidden =
+        tasks.length > _WorkspaceSection._fold &&
+        tasks
+            .skip(_WorkspaceSection._fold)
+            .any((task) => task.id == selection?.sessionId);
+    final expanded = _showAll || selectedHidden;
     final active = selection?.cwd == workspace.cwd;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -414,7 +458,8 @@ class AgentSidebar extends StatelessWidget {
               ),
             ),
           ),
-          for (final task in workspace.sessions.take(12))
+          for (final task
+              in expanded ? tasks : tasks.take(_WorkspaceSection._fold))
             Padding(
               padding: const EdgeInsets.only(left: 12),
               child: InkWell(
@@ -468,6 +513,24 @@ class AgentSidebar extends StatelessWidget {
                 s.t('sidebar.noTasks'),
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+          if (!expanded && tasks.length > _WorkspaceSection._fold)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showAll = true),
+                icon: const Icon(Icons.unfold_more_rounded, size: 16),
+                label: Text(
+                  s.t('sidebar.showAll', args: {'count': tasks.length}),
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(36),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  alignment: Alignment.centerLeft,
                 ),
               ),
             ),

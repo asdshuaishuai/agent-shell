@@ -37,6 +37,52 @@ class WebMiniAppPage extends StatefulWidget {
   State<WebMiniAppPage> createState() => _WebMiniAppPageState();
 }
 
+/// The `scheme://host[:port]` that identifies the site serving [url].
+String? _originOf(String? url) {
+  if (url == null) return null;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return null;
+  }
+  return uri.origin;
+}
+
+/// Whether [url] is served by the mini app's own site, [home].
+///
+/// A page from another site that the user browsed to inside the mini app
+/// does not speak for it: its address is neither restored on the next open
+/// nor accepted from the injected script.
+@visibleForTesting
+bool isSameOrigin(String? url, String? home) {
+  final origin = _originOf(url);
+  return origin != null && origin == _originOf(home);
+}
+
+/// Where the mini app opens: where the user left it on its own site, or else
+/// its entry address.
+@visibleForTesting
+String? initialWebAddress(WebSpec web) {
+  final last = web.lastUrl;
+  return last != null && isSameOrigin(last, web.url) ? last : web.url;
+}
+
+/// Origin rule for the webview's injected scripts: the mini app's own origin,
+/// and nothing that merely contains or resembles it.
+///
+/// The webview writes each rule into a JavaScript string literal, where one
+/// backslash disappears, so escapes are doubled here.
+@visibleForTesting
+String originRule(String url) {
+  final origin = _originOf(url);
+  // A pattern no origin matches.
+  if (origin == null) return r'^$';
+  final escaped = RegExp.escape(origin).replaceAll(r'\', r'\\');
+  return '^$escaped\$';
+}
+
 class _WebMiniAppPageState extends State<WebMiniAppPage> {
   InAppWebViewController? _controller;
   TetherClient? _tether;
@@ -68,7 +114,7 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
     if (web.transport == WebTransportKind.tether) {
       unawaited(_startTether(web));
     } else {
-      final candidate = web.lastUrl ?? web.url;
+      final candidate = initialWebAddress(web);
       final uri = candidate == null ? null : Uri.tryParse(candidate);
       if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
         _url = candidate;
@@ -227,6 +273,8 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
     final web = widget.app.web;
     if (web == null || web.transport == WebTransportKind.tether) return;
     if (url == 'about:blank' || !_isHttpUrl(url)) return;
+    // Only the app's own site decides where the app opens next time.
+    if (!isSameOrigin(url, web.url)) return;
     // Never persist a URL that carries credentials or access tokens.
     if (TransportSecurity.hasSecretQuery(url)) return;
     unawaited(widget.store.saveLastUrl(widget.app, url));
@@ -271,7 +319,11 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
     final nextTitle = title is String && title.isNotEmpty && title != _title
         ? title
         : null;
-    final nextUrl = url is String && _isHttpUrl(url) && url != _currentUrl
+    final nextUrl =
+        url is String &&
+            _isHttpUrl(url) &&
+            isSameOrigin(url, _url) &&
+            url != _currentUrl
         ? url
         : null;
     if (nextTitle != null || nextUrl != null) {
@@ -529,14 +581,13 @@ class _WebMiniAppPageState extends State<WebMiniAppPage> {
         useOnDownloadStart: true,
       ),
       initialUserScripts: UnmodifiableListView([
-        UserScript(
-          source: _mobileCss,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-        ),
-        UserScript(
-          source: _bridgeJs,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-        ),
+        // Both scripts are for the app's own pages only.
+        for (final source in [_mobileCss, _bridgeJs])
+          UserScript(
+            source: source,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            allowedOriginRules: {originRule(_url!)},
+          ),
       ]),
       onWebViewCreated: (controller) {
         _controller = controller;

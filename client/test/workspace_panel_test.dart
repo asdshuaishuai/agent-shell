@@ -86,6 +86,68 @@ void main() {
     expect(find.text('Running'), findsOneWidget);
   });
 
+  testWidgets('asking for the same subagent again returns to its card', (
+    tester,
+  ) async {
+    const subagents = [
+      SubagentInfo(
+        id: 'a',
+        title: 'Audit the auth flow',
+        status: SubagentStatus.completed,
+        prompt: 'Read the auth module',
+      ),
+      SubagentInfo(
+        id: 'b',
+        title: 'Review the patch',
+        status: SubagentStatus.completed,
+        prompt: 'Look for regressions',
+      ),
+    ];
+    Widget panel({String? focused, int revision = 0}) => MaterialApp(
+      theme: buildAppTheme(Brightness.light),
+      home: Scaffold(
+        body: SizedBox(
+          width: 460,
+          height: 820,
+          child: WorkspacePanel(
+            files: [
+              WorkspaceFileChange(
+                path: 'lib/main.dart',
+                oldText: 'a',
+                newText: 'b',
+              ),
+            ],
+            operations: const [],
+            subagents: subagents,
+            focusedSubagentId: focused,
+            focusRevision: revision,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(panel());
+    await tester.pumpAndSettle();
+    expect(find.text('lib/main.dart'), findsOneWidget);
+
+    await tester.pumpWidget(panel(focused: 'b', revision: 1));
+    await tester.pumpAndSettle();
+    // A focus request lands on the activity tab with the card expanded.
+    expect(find.textContaining('Look for regressions'), findsOneWidget);
+
+    await tester.tap(find.text('Changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('lib/main.dart'), findsOneWidget);
+
+    await tester.pumpWidget(panel(focused: 'b', revision: 2));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Look for regressions'),
+      findsOneWidget,
+      reason: 'the same card is focused again',
+    );
+  });
+
   testWidgets('workspace panel fits a 320pt pane', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

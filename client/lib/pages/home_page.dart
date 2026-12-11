@@ -489,6 +489,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       title: s.t('common.rename'),
       submitLabel: s.t('common.save'),
       cancelLabel: s.t('common.cancel'),
+      controllers: [controller],
       onSubmit: build,
       formBuilder: (routeContext) => Form(
         key: formKey,
@@ -507,7 +508,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       ),
     );
-    controller.dispose();
     if (name == null) return;
     unawaited(Haptics.success());
     await _store.rename(app.id, name);

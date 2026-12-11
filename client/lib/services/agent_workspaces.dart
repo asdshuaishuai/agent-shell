@@ -5,6 +5,8 @@ import 'dart:typed_data' show BytesBuilder;
 
 import '../l10n/app_strings.dart';
 import 'acp_session.dart';
+import 'bridge_agents.dart';
+import 'bridge_credentials.dart';
 
 /// One persisted StepCode task (a JSONL session).
 class AgentTaskInfo {
@@ -69,7 +71,6 @@ class AgentWorkspaceClient {
         : 'http';
     final query = <String, String>{
       if (agent != null && agent.isNotEmpty) 'agent': agent,
-      if (uri.queryParameters['token'] case final token?) 'token': token,
     };
     return Uri(
       scheme: scheme,
@@ -81,6 +82,10 @@ class AgentWorkspaceClient {
     );
   }
 
+  /// Reads the workspace/task catalog.
+  ///
+  /// The bridge token, when one is known for the endpoint, goes into an
+  /// `Authorization` header; the catalog URL itself never carries it.
   static Future<AgentWorkspaceIndex> fetch(
     String wsTarget, {
     String? agent,
@@ -92,6 +97,11 @@ class AgentWorkspaceClient {
         workspaceEndpoint(wsTarget, agent: agent),
       );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final auth = await BridgeCredentials.headersFor(
+        wsTarget,
+        bridge: BridgeAgent.all.any((item) => item.id == agent),
+      );
+      auth.forEach(request.headers.set);
       final response = await request.close().timeout(timeout);
       final body = await (() async {
         const maxBytes = 4 * 1024 * 1024;

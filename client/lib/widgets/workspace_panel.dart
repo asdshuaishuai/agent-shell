@@ -74,6 +74,7 @@ class WorkspacePanel extends StatefulWidget {
     required this.operations,
     this.subagents = const [],
     this.focusedSubagentId,
+    this.focusRevision = 0,
   });
 
   final List<WorkspaceFileChange> files;
@@ -82,6 +83,10 @@ class WorkspacePanel extends StatefulWidget {
 
   /// Set by the chat rail on wide layouts; the matching card auto-expands.
   final String? focusedSubagentId;
+
+  /// Counts focus requests, so asking for the same card again (after the
+  /// pane was switched away) is still honoured.
+  final int focusRevision;
 
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
@@ -103,8 +108,10 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   @override
   void didUpdateWidget(covariant WorkspacePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final refocused = widget.focusRevision != oldWidget.focusRevision;
     if (widget.focusedSubagentId != null &&
-        widget.focusedSubagentId != oldWidget.focusedSubagentId) {
+        (refocused ||
+            widget.focusedSubagentId != oldWidget.focusedSubagentId)) {
       _tab = _WorkspaceTab.logs;
     }
     if (oldWidget.subagents.isEmpty &&
@@ -308,14 +315,17 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           cursor -= 1;
           if (cursor < subagents.length) {
             final subagent = subagents[cursor];
+            final focused = widget.focusedSubagentId == subagent.id;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: _SubagentCard(
+                // A new focus request rebuilds the card expanded; anything
+                // else keeps the state the user left it in.
                 key: ValueKey(
-                  'subagent-${subagent.id}-${widget.focusedSubagentId == subagent.id}',
+                  'subagent-${subagent.id}-${focused ? widget.focusRevision : ''}',
                 ),
                 subagent: subagent,
-                initiallyExpanded: widget.focusedSubagentId == subagent.id,
+                initiallyExpanded: focused,
               ),
             );
           }

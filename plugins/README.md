@@ -82,7 +82,7 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 | `AGENT_SHELL_BRIDGE_PORT` | `8790` | 所有 agent 共用的端口 |
 | `AGENT_SHELL_BRIDGE_STATE_DIR` | `~/.agent-shell` | 状态目录（含 `bridge-token`） |
 | `AGENT_SHELL_BRIDGE_DEBUG` | 关 | `1` 打开传输日志（只记长度，不记帧内容） |
-| `AGENT_SHELL_REQUIRE_TOKEN` | loopback 关 / 非 loopback 开 | 强制所有 HTTP + WS 请求携带 token |
+| `AGENT_SHELL_REQUIRE_TOKEN` | 开（含 loopback） | 所有 HTTP + WS 请求都要带 token；只有 loopback 绑定可以设 `0` 关闭 |
 | `AGENT_SHELL_TOKEN` | 自动生成 | 覆盖默认 token；留空则读写 `<stateDir>/bridge-token` |
 | `AGENT_SHELL_ALLOWED_ORIGINS` | 空 | 允许的浏览器 Origin，逗号分隔；默认拒绝所有带 Origin 的请求 |
 | `AGENT_SHELL_TLS_CERT` / `AGENT_SHELL_TLS_KEY` | 空 | 提供 PEM 后 hub 直接以 `https`/`wss` 监听 |
@@ -103,7 +103,7 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 
 桥接现在默认带一层传输防护：
 
-- **token**：首次启动生成 256-bit token 到 `~/.agent-shell/bridge-token`（0600）。绑定非 loopback 时自动强制校验；loopback 默认不要求（同机零配置），但这意味着同机的其他系统用户也能直连，多人共用的机器请设 `AGENT_SHELL_REQUIRE_TOKEN=1`。HTTP 用 `?token=` / `Authorization: Bearer`，WebSocket 两种都支持（另有 `agent-shell.token.<token>` 子协议）。
+- **token**：首次启动生成 256-bit token 到 `~/.agent-shell/bridge-token`（0600）。校验默认强制，loopback 也不例外：同一台机器上的其他系统用户或进程不能直接驱动 Agent。优先用 `Authorization: Bearer`（HTTP 和 WebSocket 都支持，另有 `agent-shell.token.<token>` 子协议）；`?token=` 仍然接受，但会留在日志和书签里，不建议再用。确认这台机器只有自己使用时，可以设 `AGENT_SHELL_REQUIRE_TOKEN=0` 关闭 loopback 的校验；非 loopback 绑定始终强制。
 - **Origin / Host**：所有带浏览器 `Origin` 的请求默认拒绝，避免任意网页通过 `ws://127.0.0.1:8790` 驱动本机 agent；需要网页接入时用 `AGENT_SHELL_ALLOWED_ORIGINS` 显式放行。loopback 绑定还会拒绝非本地 Host（防 DNS rebinding），`[::1]:8790`、`[0:0:0:0:0:0:0:1]:8790` 这类同一地址的不同写法会先归一化再比较。
 - **TLS**：提供 `AGENT_SHELL_TLS_CERT` / `AGENT_SHELL_TLS_KEY` 后直接监听 `https`/`wss`；否则请把 hub 放在 TLS 隧道后面，公网不要直接用 `ws://`。
 - **ACP 最小权限**：客户端只能调用 `initialize` / `session/*` / `prompt` / `cancel` 等白名单方法，白名单之外的方法由桥接直接以 `-32601` 回给客户端，不会转发给 Agent；`session/new` / `session/load` / `session/resume` 里的 `mcpServers`、`additionalDirectories`、`systemPrompt`、`env` 会被剥掉，防止通过桥接启动任意命令。
@@ -114,7 +114,7 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 - **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 与 ACP stdio 单行 4 MiB（超限的行被丢弃，其后的正常消息不受影响）、写往 Agent 的 stdin 积压 4 MiB；超限直接关闭连接。
 - **进程收尾**：Agent 自己退出、启动失败或堵住 stdin 时，host 只上报一次并回收进程；延迟 SIGKILL 只在该进程确实还活着时才发（pid 已被别的进程复用时不会误杀）；客户端在解析工作区期间断开时不会留下孤儿进程。
 
-客户端会在保存非 loopback 的 `ws://` / `http://` 目标前弹出未加密确认，桌面端会自动读取本机 token 填入连接 URL；手机端把 token 加在 URL 里配对一次即可。
+客户端会在保存非 loopback 的 `ws://` / `http://` 目标前弹出未加密确认。token 保存在客户端的系统安全存储里（iOS Keychain，macOS 为应用支持目录下的 `0600` 文件），按「主机:端口」区分，以 `Authorization: Bearer` 发送：桌面端连接本机 loopback 桥接时自动读取 `bridge-token`，手机端在添加对话框的 Token 栏粘贴一次即可。桥接拒绝 token（401 / 403）时，会话页直接给出「更新 token」入口。
 
 ## 测试
 

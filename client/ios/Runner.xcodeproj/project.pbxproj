@@ -18,6 +18,7 @@
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		79F6925E9F3E66CE8C07CFA2 /* LiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FBE583A8F0A6B7AB4ED8F5 /* LiveActivityPlugin.swift */; };
+		6D1E4A72C93B4F58B0E7D2A1 /* SecureStorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8A5C01D74E4B9AA6E2F0C5 /* SecureStorePlugin.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -95,6 +96,7 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A2FBE583A8F0A6B7AB4ED8F5 /* LiveActivityPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveActivityPlugin.swift; sourceTree = "<group>"; };
+		3F8A5C01D74E4B9AA6E2F0C5 /* SecureStorePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SecureStorePlugin.swift; sourceTree = "<group>"; };
 		BBB17F9A80776926D4EE0191 /* ApprovalActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApprovalActivityAttributes.swift; sourceTree = "<group>"; };
 		D8058A9FF60D85AB104157E4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		E98B9A19D457356498A4319A /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -218,6 +220,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				A2FBE583A8F0A6B7AB4ED8F5 /* LiveActivityPlugin.swift */,
+				3F8A5C01D74E4B9AA6E2F0C5 /* SecureStorePlugin.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -483,6 +486,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				3C5FEA0BCD98BAE33B9C64B6 /* ApprovalActivityAttributes.swift in Sources */,
 				79F6925E9F3E66CE8C07CFA2 /* LiveActivityPlugin.swift in Sources */,
+				6D1E4A72C93B4F58B0E7D2A1 /* SecureStorePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

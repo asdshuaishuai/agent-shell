@@ -1,6 +1,7 @@
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:agent_shell_mvp/widgets/usage_sheet.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,6 +38,76 @@ void main() {
       ),
     ),
   );
+
+  Widget opener(BuildContext context) => Center(
+    child: ElevatedButton(
+      onPressed: () => showUsageSheet(
+        context,
+        contextUsed: 25900,
+        contextSize: 400000,
+        inputTokens: 18000,
+        outputTokens: 1200,
+        totalTokens: 19200,
+      ),
+      child: const Text('open'),
+    ),
+  );
+
+  testWidgets('usage opens as a dialog in the middle of a wide window', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: Builder(builder: opener)),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    // The dialog widget spans the window; its surface is the Material.
+    final rect = tester.getRect(
+      find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+          .first,
+    );
+    expect(rect.center, const Offset(640, 400), reason: 'centered');
+    expect(rect.width, lessThanOrEqualTo(560));
+    expect(rect.width, greaterThanOrEqualTo(500));
+    expect(rect.top, greaterThan(24), reason: 'keeps clear of the window edge');
+    expect(rect.bottom, lessThan(776));
+    expect(find.text('Usage'), findsOneWidget);
+    expect(find.text('374.1k'), findsOneWidget);
+  });
+
+  testWidgets('usage stays a bottom sheet on a phone', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(tester.view.reset);
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: Builder(builder: opener)),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Dialog), findsNothing);
+    final rect = tester.getRect(find.byType(BottomSheet));
+    expect(rect.bottom, 844, reason: 'anchored to the bottom edge');
+  });
 
   testWidgets('usage sheet shows remaining and session totals', (tester) async {
     await tester.pumpWidget(build());

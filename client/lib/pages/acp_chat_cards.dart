@@ -98,6 +98,9 @@ extension _AcpChatCards on _AcpMiniAppPageState {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SurfaceCard(
         padding: EdgeInsets.zero,
+        // The tile paints its ink on the card, so the card has to be the
+        // Material it finds.
+        material: true,
         child: Theme(
           data: theme.copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
@@ -212,6 +215,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SurfaceCard(
         padding: EdgeInsets.zero,
+        material: true,
         child: hasDetails
             ? Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),

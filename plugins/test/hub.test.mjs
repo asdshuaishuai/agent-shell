@@ -113,10 +113,10 @@ test("the hub gates HTTP and WebSocket clients the same way", async (t) => {
 
   const url = new URL(`ws://127.0.0.1:${hub.config.port}/mcode`);
   url.searchParams.set("cwd", workspace);
-  url.searchParams.set("token", token);
   const replies = [];
   let closed = null;
   const client = await connectWebSocket(url.toString(), {
+    headers: { authorization: "Bearer " + token },
     onText: (text) => replies.push(JSON.parse(text)),
     onClose: (error) => {
       if (error && !closed) closed = error;
@@ -156,7 +156,7 @@ test("the hub gates HTTP and WebSocket clients the same way", async (t) => {
   assert.equal(logs.some((line) => line.includes(token)), false, "the token never reaches the log");
 });
 
-test("GET is answered for unknown paths with 404", async (t) => {
+test("a loopback hub requires the token unless explicitly told otherwise", async (t) => {
   const savedHome = process.env.HOME;
   const savedFlag = process.env.AGENT_SHELL_REQUIRE_TOKEN;
   const home = await mkdtemp(join(tmpdir(), "agent-shell-hub-"));
@@ -171,18 +171,54 @@ test("GET is answered for unknown paths with 404", async (t) => {
   const hub = await startHub({ host: "127.0.0.1", port: 0, stateDir: join(home, "state"), adapters: [] });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.config.port}`;
-  assert.equal((await getRaw(base + "/nope")).status, 404);
+  assert.equal(hub.config.authRequired, true, "the default is to require the token");
+  const token = (await readFile(hub.config.tokenFile, "utf8")).trim();
+  const auth = { authorization: "Bearer " + token };
+
+  // Anonymous callers are refused before the path is even looked at.
+  assert.equal((await getRaw(base + "/nope")).status, 401);
+  assert.equal((await getRaw(base + "/health")).status, 401);
+  assert.equal((await getRaw(base + "/nope", auth)).status, 404);
   // A malformed request target never becomes a crash.
   const weird = await new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port: hub.config.port, path: "//../%zz" }, (res) => {
-      res.resume();
-      res.on("end", () => resolve(res.statusCode));
-    });
+    const req = request(
+      { host: "127.0.0.1", port: hub.config.port, path: "//../%zz", headers: auth },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      },
+    );
     req.on("error", reject);
     req.end();
   });
   assert.ok(weird === 200 || weird === 404, "status " + weird);
-  const health = await getRaw(base + "/health");
+  const health = await getRaw(base + "/health", auth);
   assert.equal(JSON.parse(health.body).bridge, "agent-shell");
+  assert.equal(JSON.parse(health.body).authRequired, true);
   void get;
+});
+
+test("AGENT_SHELL_REQUIRE_TOKEN=0 keeps a loopback hub anonymous", async (t) => {
+  const savedHome = process.env.HOME;
+  const savedFlag = process.env.AGENT_SHELL_REQUIRE_TOKEN;
+  const home = await mkdtemp(join(tmpdir(), "agent-shell-hub-"));
+  t.after(async () => {
+    process.env.HOME = savedHome;
+    if (savedFlag === undefined) delete process.env.AGENT_SHELL_REQUIRE_TOKEN;
+    else process.env.AGENT_SHELL_REQUIRE_TOKEN = savedFlag;
+    await rm(home, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  process.env.AGENT_SHELL_REQUIRE_TOKEN = "0";
+  const hub = await startHub({ host: "127.0.0.1", port: 0, stateDir: join(home, "state"), adapters: [] });
+  t.after(() => hub.close());
+  const base = `http://127.0.0.1:${hub.config.port}`;
+  assert.equal(hub.config.authRequired, false);
+  assert.equal((await getRaw(base + "/health")).status, 200);
+  assert.equal((await getRaw(base + "/nope")).status, 404);
+  // The opt-out never widens past loopback.
+  const remote = await startHub({ host: "0.0.0.0", port: 0, stateDir: join(home, "remote"), adapters: [] });
+  t.after(() => remote.close());
+  assert.equal(remote.config.authRequired, true);
+  assert.equal((await getRaw(`http://127.0.0.1:${remote.config.port}/health`)).status, 401);
 });
