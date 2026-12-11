@@ -40,7 +40,7 @@ class TaskController extends ChangeNotifier {
   TaskController({
     required this.app,
     this.sessionFactory,
-    this.slowStartAfter = const Duration(seconds: 8),
+    this.slowStartAfter = slowStartDefault,
   });
 
   final MiniApp app;
@@ -51,6 +51,7 @@ class TaskController extends ChangeNotifier {
   /// A StepCode start is called slow once it has outlasted this. StepCode
   /// connects every MCP server in its config before it answers `initialize`,
   /// so one that cannot start shows up only as a long wait.
+  static const slowStartDefault = Duration(seconds: 8);
   final Duration slowStartAfter;
 
   /// Asked to keep the newest entry in view; what "bottom" is belongs to the
@@ -110,6 +111,7 @@ class TaskController extends ChangeNotifier {
   bool _streaming = false;
   bool _opening = false;
   bool _textFlushScheduled = false;
+  bool _suspended = false;
 
   /// The bridge answered 401/403: the token is missing or no longer valid,
   /// which the user can fix in place instead of re-adding the app.
@@ -150,6 +152,15 @@ class TaskController extends ChangeNotifier {
   bool get streaming => _streaming;
 
   bool get canSend => _session != null && !_busy && !_closed;
+
+  /// No session although the task has one: it gave way to another task of the
+  /// same agent (see [TaskRegistry]). The conversation stays as it was.
+  bool get suspended => _suspended;
+
+  /// Whether [suspend] may take the session: a task that is running a turn
+  /// or waiting for the user keeps it.
+  bool get canSuspend =>
+      _session != null && !_busy && !_connecting && _pendingApprovalIds.isEmpty;
 
   /// Requests that wait for the user, by id.
   Set<String> get pendingApprovals => _pendingApprovalIds;
@@ -248,7 +259,14 @@ class TaskController extends ChangeNotifier {
   /// Starts the session for [selection], on [target]. Without a selection
   /// the agent decides where the task lives. A failure leaves it in [error]
   /// rather than throwing, so every caller ends in the same place.
-  Future<void> connect({WorkspaceSelection? selection, String? target}) async {
+  ///
+  /// [replayHistory] is off for a task that comes back after a [suspend]: its
+  /// conversation is still here, reading it again would double it.
+  Future<void> connect({
+    WorkspaceSelection? selection,
+    String? target,
+    bool replayHistory = true,
+  }) async {
     final epoch = ++_connectEpoch;
     resetConnection();
     try {
@@ -288,9 +306,11 @@ class TaskController extends ChangeNotifier {
       }
       _session = session;
       _selection = selection;
+      _suspended = false;
       _connecting = false;
       _slowStart = false;
       notifyListeners();
+      _adoptSessionId(session.sessionId);
       _subscription = session.events.listen(_onEvent);
       if (session case final StepSession step) {
         // What StepCode reported while it was starting arrived before there
@@ -301,7 +321,9 @@ class TaskController extends ChangeNotifier {
       }
       final sessionId = session.sessionId;
       if (sessionId != null) _onEvent(AcpConnected(sessionId));
-      if (session is StepSession && selection?.sessionId != null) {
+      if (replayHistory &&
+          session is StepSession &&
+          selection?.sessionId != null) {
         await session.loadHistory();
         if (_closed || epoch != _connectEpoch) return;
       }
@@ -356,6 +378,7 @@ class TaskController extends ChangeNotifier {
       _streaming = false;
       _pendingApprovalIds.clear();
       _error = null;
+      _suspended = false;
       _workspaceFileCache.clear();
       notifyListeners();
       await connect(
@@ -369,6 +392,70 @@ class TaskController extends ChangeNotifier {
     } finally {
       _opening = false;
     }
+  }
+
+  /// Gives up the session but keeps the conversation, so another task of the
+  /// same agent can use it. Only a task that is [canSuspend] is asked to.
+  Future<void> suspend() async {
+    if (_session == null) return;
+    _adoptSessionId(_session?.sessionId);
+    await _disposeSession();
+    _suspended = true;
+    _busy = false;
+    _streaming = false;
+    _connecting = false;
+    _slowStart = false;
+    _error = null;
+    _authRejected = false;
+    notifyListeners();
+  }
+
+  /// Brings back the session a [suspend] gave up.
+  Future<void> resume() async {
+    if (_closed || _session != null || !_suspended) return;
+    final selection = _selection;
+    if (selection == null || selection.sessionId == null) {
+      // The task never got an id from the agent: it comes back as a new one.
+      _suspended = false;
+      return;
+    }
+    await connect(
+      selection: selection,
+      target: _targetFor(selection),
+      replayHistory: false,
+    );
+  }
+
+  /// The bridge URL of [selection], for agents served by a bridge.
+  String? _targetFor(WorkspaceSelection selection) {
+    final spec = app.acp;
+    if (spec == null || BridgeAgent.forTransport(spec.transport) == null) {
+      return null;
+    }
+    return AgentWorkspaceClient.withSelection(
+      spec.target,
+      cwd: selection.cwd,
+      sessionId: selection.sessionId,
+    );
+  }
+
+  /// The agent's own id of the task, once it told us: it is what a resume
+  /// needs, and a new task only learns it with its first turn.
+  void _adoptSessionId(String? sessionId) {
+    final selection = _selection;
+    if (sessionId == null ||
+        sessionId.isEmpty ||
+        selection == null ||
+        selection.sessionId != null) {
+      return;
+    }
+    _selection = WorkspaceSelection(
+      cwd: selection.cwd,
+      workspaceName: selection.workspaceName,
+      sessionId: sessionId,
+      taskTitle: selection.taskTitle,
+    );
+    notifyListeners();
   }
 
   /// Throws away the conversation that failed to connect and starts over.
@@ -394,6 +481,7 @@ class TaskController extends ChangeNotifier {
     final session = _session;
     text = text.trim();
     if (text.isEmpty || session == null || _busy || _closed) return;
+    _adoptSessionId(session.sessionId);
 
     unawaited(Haptics.tap());
     _changed(() {

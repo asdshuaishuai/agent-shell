@@ -20,4 +20,27 @@ void main() {
     expect(useWorkspaceSplit(const Size(700, 600)), isTrue);
     expect(useWorkspaceSplit(const Size(600, 700)), isFalse);
   });
+
+  test('the bars of the workbench appear as the window grows', () {
+    // A small desktop window: activity bar, sidebar and conversation.
+    expect(useAuxiliaryBar(const Size(900, 640)), isFalse);
+    expect(useSideBySide(const Size(900, 640)), isFalse);
+    // The plan / usage bar joins, two conversations do not fit yet.
+    expect(useAuxiliaryBar(const Size(1180, 800)), isTrue);
+    expect(useSideBySide(const Size(1180, 800)), isFalse);
+    expect(
+      useAuxiliaryBar(const Size(1366, 1024)),
+      isTrue,
+      reason: 'iPad landscape',
+    );
+    expect(useSideBySide(const Size(1440, 900)), isTrue);
+  });
+
+  test('a phone never gets the bars, whatever its orientation', () {
+    expect(useAuxiliaryBar(const Size(874, 402)), isFalse);
+    expect(useAuxiliaryBar(const Size(390, 844)), isFalse);
+    expect(useSideBySide(const Size(874, 402)), isFalse);
+    // A tablet in portrait uses the phone workbench.
+    expect(useAuxiliaryBar(const Size(1032, 1366)), isFalse);
+  });
 }

@@ -1,0 +1,240 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/mini_app.dart';
+import '../models/workspace_selection.dart';
+import '../services/bridge_agents.dart';
+import 'task_controller.dart';
+
+/// A task the workbench keeps open, i.e. one tab.
+class TaskEntry {
+  TaskEntry({
+    required this.id,
+    required this.controller,
+    required this.agentId,
+    required this.lastUsed,
+  });
+
+  /// Stable for as long as the workbench lives.
+  final String id;
+  final TaskController controller;
+
+  /// Agents served by one bridge share a host pool; this is whose.
+  final String agentId;
+
+  /// When the user last had this task in front of them.
+  DateTime lastUsed;
+
+  /// What the tab says.
+  String get title {
+    final selection = controller.selection;
+    if (selection == null) return controller.app.name;
+    return selection.taskTitle ?? selection.workspaceName;
+  }
+}
+
+/// What the workbench shows about a task that is not in front.
+typedef TaskSummary = ({
+  bool connecting,
+  bool busy,
+  bool waiting,
+  bool suspended,
+  bool failed,
+});
+
+/// Every task the workbench has open, and which one is in front.
+///
+/// Tasks are real sessions. Each agent keeps a limited number of them alive,
+/// so opening one more gives up the session of the task that has gone
+/// unattended longest; a task that is running a turn or waiting for the user
+/// is never asked to.
+class TaskRegistry extends ChangeNotifier {
+  TaskRegistry({this.sessionFactory, this.defaultMaxHosts = 2});
+
+  /// Opens real sessions while null, see [AcpMiniAppPage.debugSessionFactory].
+  final AgentSessionFactory? sessionFactory;
+
+  /// Sessions an agent keeps alive when its bridge has not said.
+  final int defaultMaxHosts;
+
+  /// A StepCode start is called slow after this long, see [TaskController].
+  final Duration slowStartAfter = TaskController.slowStartDefault;
+
+  final List<TaskEntry> _tasks = [];
+  final Map<String, int> _maxHosts = {};
+  final Map<String, TaskSummary> _summaries = {};
+  final Map<String, VoidCallback> _listeners = {};
+  String? _activeId;
+  int _created = 0;
+  bool _closed = false;
+
+  /// Open tasks, in tab order.
+  List<TaskEntry> get tasks => List.unmodifiable(_tasks);
+
+  /// The task in front, when there is one.
+  TaskEntry? get active => _activeId == null ? null : byId(_activeId!);
+
+  TaskEntry? byId(String id) {
+    for (final entry in _tasks) {
+      if (entry.id == id) return entry;
+    }
+    return null;
+  }
+
+  /// The open task that is [selection], when there is one.
+  TaskEntry? find(MiniApp app, WorkspaceSelection selection) {
+    final agentId = agentIdOf(app);
+    for (final entry in _tasks) {
+      if (entry.agentId != agentId) continue;
+      final open = entry.controller.selection;
+      if (open == null) continue;
+      if (open.cwd == selection.cwd && open.sessionId == selection.sessionId) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  /// Sessions [agentId] keeps alive, as its bridge said.
+  int maxHostsFor(String agentId) => _maxHosts[agentId] ?? defaultMaxHosts;
+
+  /// Remembers how many sessions the bridge of [agentId] keeps alive.
+  void noteMaxHosts(String agentId, int maxHosts) {
+    if (maxHosts < 1 || _maxHosts[agentId] == maxHosts) return;
+    _maxHosts[agentId] = maxHosts;
+  }
+
+  /// Opens a task for [app] and puts it in front. It connects on its own;
+  /// how that goes is in the entry's controller.
+  Future<TaskEntry> open(
+    MiniApp app, {
+    WorkspaceSelection? selection,
+    String? target,
+  }) async {
+    await makeRoomFor(app);
+    final entry = TaskEntry(
+      id: 'task-${++_created}',
+      agentId: agentIdOf(app),
+      lastUsed: DateTime.now(),
+      controller: TaskController(
+        app: app,
+        sessionFactory: sessionFactory,
+        slowStartAfter: slowStartAfter,
+      ),
+    );
+    _listen(entry);
+    _tasks.add(entry);
+    _summaries[entry.id] = summaryOf(entry.controller);
+    _activeId = entry.id;
+    notifyListeners();
+    unawaited(entry.controller.connect(selection: selection, target: target));
+    return entry;
+  }
+
+  /// Gives up the session of the task that has gone unattended longest when
+  /// [app]'s agent is at its limit, so the next task can connect.
+  Future<void> makeRoomFor(MiniApp app) async {
+    final agentId = agentIdOf(app);
+    final live = _tasks
+        .where((entry) => entry.agentId == agentId)
+        .where((entry) => entry.controller.session != null)
+        .toList();
+    if (live.length < maxHostsFor(agentId)) return;
+    TaskEntry? oldest;
+    for (final entry in live) {
+      if (!entry.controller.canSuspend) continue;
+      if (oldest == null || entry.lastUsed.isBefore(oldest.lastUsed)) {
+        oldest = entry;
+      }
+    }
+    // Nobody can give up a session: the bridge refuses the new task instead,
+    // which that task shows with a way to retry.
+    await oldest?.controller.suspend();
+  }
+
+  /// Puts [id] in front. A task that had given up its session gets it back.
+  void activate(String id) {
+    final entry = byId(id);
+    if (entry == null || _activeId == id) return;
+    _activeId = id;
+    entry.lastUsed = DateTime.now();
+    notifyListeners();
+    if (entry.controller.suspended) unawaited(entry.controller.resume());
+  }
+
+  /// Closes the task for good: its session ends and its conversation is not
+  /// kept. The task next to it comes in front.
+  Future<void> close(String id) async {
+    final index = _tasks.indexWhere((entry) => entry.id == id);
+    if (index < 0) return;
+    final wasActive = _activeId == id;
+    final entry = _tasks.removeAt(index);
+    _unlisten(entry);
+    _summaries.remove(id);
+    if (wasActive) {
+      final next = _tasks.isEmpty
+          ? null
+          : _tasks[index < _tasks.length ? index : _tasks.length - 1];
+      _activeId = next?.id;
+      if (next != null) {
+        next.lastUsed = DateTime.now();
+        if (next.controller.suspended) unawaited(next.controller.resume());
+      }
+    }
+    notifyListeners();
+    await entry.controller.close();
+  }
+
+  /// Ends every task; call once the workbench itself is gone.
+  Future<void> closeAll() async {
+    if (_closed) return;
+    _closed = true;
+    final entries = List<TaskEntry>.of(_tasks);
+    for (final entry in entries) {
+      _unlisten(entry);
+    }
+    _tasks.clear();
+    _activeId = null;
+    _summaries.clear();
+    dispose();
+    for (final entry in entries) {
+      await entry.controller.close();
+    }
+  }
+
+  /// The task's badges, for the tab and the status bar.
+  TaskSummary summaryOf(TaskController controller) => (
+    connecting: controller.connecting,
+    busy: controller.busy,
+    waiting: controller.pendingApprovals.isNotEmpty,
+    suspended: controller.suspended,
+    failed: controller.error != null,
+  );
+
+  void _listen(TaskEntry entry) {
+    late final VoidCallback listener;
+    listener = () {
+      if (_closed) return;
+      final before = _summaries[entry.id];
+      final after = summaryOf(entry.controller);
+      _summaries[entry.id] = after;
+      // The registry speaks up when a tab, a badge or the status bar has to
+      // change. Text streaming into the task in front is that view's business.
+      if (before != after) notifyListeners();
+    };
+    _listeners[entry.id] = listener;
+    entry.controller.addListener(listener);
+  }
+
+  void _unlisten(TaskEntry entry) {
+    entry.controller.removeListener(_listeners.remove(entry.id) ?? () {});
+  }
+
+  /// Whose host pool an app's sessions come from.
+  static String agentIdOf(MiniApp app) {
+    final spec = app.acp;
+    final bridge = BridgeAgent.forTransport(spec?.transport);
+    return bridge?.id ?? spec?.transport.name ?? app.id;
+  }
+}
