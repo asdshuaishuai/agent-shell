@@ -2,29 +2,26 @@ import 'dart:io';
 
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/models/mini_app.dart';
-import 'package:agent_shell_mvp/pages/acp_mini_app_page.dart';
-import 'package:agent_shell_mvp/services/bridge_credentials.dart';
 import 'package:agent_shell_mvp/services/secure_store.dart';
-import 'package:agent_shell_mvp/ui/app_theme.dart';
+import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_agent_session.dart';
+import 'support/workbench_harness.dart';
 
 void main() {
+  setUp(prepareWorkbenchTest);
+  tearDown(endWorkbenchTest);
+
   testWidgets('a token the bridge refuses can be updated in place', (
     tester,
   ) async {
-    AppStrings.current = AppStrings.forLocale(const Locale('en'));
     final secrets = MemorySecureStore();
     secureStoreForTesting = secrets;
-    addTearDown(() => secureStoreForTesting = null);
-    // The page would otherwise read the token file of the machine running it.
-    BridgeCredentials.debugTokenFile = '/nonexistent/bridge-token';
-    addTearDown(() => BridgeCredentials.debugTokenFile = null);
 
     var attempts = 0;
-    AcpMiniAppPage.debugSessionFactory = (app, target) async {
+    WorkbenchPage.debugSessionFactory = (app, target) async {
       attempts += 1;
       if (attempts == 1) {
         throw const WebSocketException(
@@ -34,23 +31,8 @@ void main() {
       }
       return FakeAgentSession();
     };
-    addTearDown(() => AcpMiniAppPage.debugSessionFactory = null);
 
-    const address = 'ws://127.0.0.1:8799/step';
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: AcpMiniAppPage(
-          app: MiniApp(
-            id: 'step',
-            name: 'StepCode',
-            kind: MiniAppKind.acp,
-            accentHex: '#7C3AED',
-            acp: AcpSpec(transport: AcpTransportKind.step, target: address),
-          ),
-        ),
-      ),
-    );
+    await openWorkbench(tester, app: stepApp());
     await tester.pumpAndSettle();
 
     // The failure names the token, not the transport, and offers the fix.
@@ -80,36 +62,47 @@ void main() {
   });
 
   testWidgets('an unreachable bridge keeps the plain retry', (tester) async {
-    AppStrings.current = AppStrings.forLocale(const Locale('en'));
-    secureStoreForTesting = MemorySecureStore();
-    addTearDown(() => secureStoreForTesting = null);
-    BridgeCredentials.debugTokenFile = '/nonexistent/bridge-token';
-    addTearDown(() => BridgeCredentials.debugTokenFile = null);
-    AcpMiniAppPage.debugSessionFactory = (app, target) async {
+    WorkbenchPage.debugSessionFactory = (app, target) async {
       throw const SocketException('Connection refused');
     };
-    addTearDown(() => AcpMiniAppPage.debugSessionFactory = null);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: AcpMiniAppPage(
-          app: MiniApp(
-            id: 'step',
-            name: 'StepCode',
-            kind: MiniAppKind.acp,
-            accentHex: '#7C3AED',
-            acp: const AcpSpec(
-              transport: AcpTransportKind.step,
-              target: 'ws://127.0.0.1:8799/step',
-            ),
-          ),
-        ),
-      ),
-    );
+    await openWorkbench(tester, app: stepApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Update token'), findsNothing);
     expect(find.text(AppStrings.current.t('common.retry')), findsOneWidget);
+  });
+
+  testWidgets('retry starts the task over where it was', (tester) async {
+    var attempts = 0;
+    final session = FakeAgentSession();
+    WorkbenchPage.debugSessionFactory = (app, target) async {
+      attempts += 1;
+      if (attempts == 1) throw const SocketException('Connection refused');
+      return session;
+    };
+    // A mini app that already points at one workspace and one task: retrying
+    // goes back to exactly that.
+    final app = const MiniApp(
+      id: 'step',
+      name: 'StepCode',
+      kind: MiniAppKind.acp,
+      accentHex: '#7C3AED',
+      acp: AcpSpec(
+        transport: AcpTransportKind.step,
+        target: 'ws://127.0.0.1:8799/step?cwd=%2Fw&session=s-1',
+      ),
+    );
+
+    await openWorkbench(tester, app: app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppStrings.current.t('common.retry')));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 2);
+    expect(find.text(AppStrings.current.t('common.retry')), findsNothing);
+    expect(find.text(AppStrings.current.t('acp.emptyTitle')), findsOneWidget);
+    // The sidebar reads the agent's catalog again once a task is in.
+    await tester.pump(const Duration(seconds: 1));
   });
 }

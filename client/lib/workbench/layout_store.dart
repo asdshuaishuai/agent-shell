@@ -175,6 +175,10 @@ class LayoutStore extends ChangeNotifier {
   /// A layout with defaults, for tests and for while none was read.
   LayoutStore.inMemory() : _prefs = null, _layout = const WorkbenchLayout();
 
+  /// One that starts from [layout] and writes nothing down, for tests.
+  factory LayoutStore.withLayout(WorkbenchLayout layout) =>
+      LayoutStore._(null, layout);
+
   final SharedPreferences? _prefs;
   WorkbenchLayout _layout;
   Timer? _saveTimer;

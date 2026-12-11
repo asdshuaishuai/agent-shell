@@ -96,6 +96,23 @@ class ChatItem {
     resources: event.resources,
   );
 
+  /// How a tool call is named on screen: its title, or for work handed to a
+  /// subagent that work, since agents title every such call the same.
+  String? get toolTitle {
+    final title = this.title;
+    final kind = toolKind?.toLowerCase();
+    if (kind != 'task' &&
+        kind != 'agent' &&
+        kind != 'subagent' &&
+        kind != 'delegate') {
+      return title;
+    }
+    final input = rawInput;
+    final description = input is Map ? input['description'] : null;
+    if (description is! String || description.trim().isEmpty) return title;
+    return '$title: ${description.trim()}';
+  }
+
   factory ChatItem.plan(List<AcpPlanEntry> entries) =>
       ChatItem(kind: ChatItemKind.plan, plan: entries);
 

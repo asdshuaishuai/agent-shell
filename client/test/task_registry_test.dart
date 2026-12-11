@@ -4,8 +4,10 @@ import 'package:agent_shell_mvp/models/workspace_selection.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
 import 'package:agent_shell_mvp/services/bridge_credentials.dart';
 import 'package:agent_shell_mvp/services/secure_store.dart';
+import 'package:agent_shell_mvp/workbench/chat_item.dart';
 import 'package:agent_shell_mvp/workbench/task_registry.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_agent_session.dart';
@@ -74,6 +76,15 @@ void main() {
     BridgeCredentials.debugTokenFile = null;
     await registry.closeAll();
   });
+
+  AcpPermissionRequest _request(String id) => AcpPermissionRequest(
+    id: id,
+    toolName: 'Bash',
+    options: const [
+      AcpPermissionOption(id: 'allow', name: 'Allow', kind: 'allow_once'),
+      AcpPermissionOption(id: 'reject', name: 'Reject', kind: 'reject_once'),
+    ],
+  );
 
   /// An agent whose bridge is asked about workspaces, like StepCode's.
   final step = agent('step', transport: AcpTransportKind.step);
@@ -291,32 +302,81 @@ void main() {
   });
 
   test(
-    'the registry speaks up for tabs and badges, not for streamed text',
+    'the registry speaks up for tabs and badges, and for the task in front',
     () async {
       var told = 0;
       registry.addListener(() => told += 1);
-      final entry = await registry.open(step);
-      await until(() => entry.controller.session != null);
-      final session = entry.controller.session as TrackedSession;
+      final front = await registry.open(step);
+      final behind = await registry.open(step);
+      await until(
+        () =>
+            front.controller.session != null &&
+            behind.controller.session != null,
+      );
+      registry.activate(front.id);
       final afterConnect = told;
 
-      session.emit(const AcpTextChunk('streaming text'));
-      session.emit(const AcpTextChunk(' and more'));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(
-        told,
-        afterConnect,
-        reason: 'text is the conversation view\'s business',
+      // What a task behind streams is its own view's business until it is in
+      // front: nothing else shows it.
+      (behind.controller.session as TrackedSession).emit(
+        const AcpTextChunk('streaming text'),
       );
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(told, afterConnect);
 
-      await entry.controller.send('a turn');
-      expect(told, afterConnect + 1, reason: 'the tab shows that it runs');
+      // The task in front is told on all it says: its plan, its output and
+      // its changes are shown in the panels around it.
+      (front.controller.session as TrackedSession).emit(
+        const AcpTextChunk('streaming text'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(told, greaterThan(afterConnect));
+      final streamed = told;
 
-      session.emit(const AcpTurnEnd());
-      await delivered();
-      expect(told, afterConnect + 2);
+      await behind.controller.send('a turn');
+      expect(told, streamed + 1, reason: 'the tab shows that it runs');
     },
   );
+
+  test('what the system shows counts the approvals of every task', () async {
+    const channel = MethodChannel('agent_shell/live_activity');
+    final calls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final first = await registry.open(step);
+    final second = await registry.open(step);
+    await until(
+      () =>
+          first.controller.session != null && second.controller.session != null,
+    );
+    (first.controller.session as TrackedSession).emit(_request('p1'));
+    (second.controller.session as TrackedSession).emit(_request('p2'));
+    await until(
+      () => calls.where((call) => call.method == 'showApproval').length == 2,
+    );
+
+    // One task answering its request must not hide the other's.
+    final item = first.controller.items.firstWhere(
+      (item) => item.kind == ChatItemKind.permission,
+    );
+    await first.controller.respondPermission(item, _request('p1').options.last);
+    for (var i = 0; i < 20; i++) {
+      await delivered();
+    }
+
+    expect(calls.where((call) => call.method == 'clearApproval'), isEmpty);
+    expect(
+      (calls.last.arguments as Map)['count'],
+      1,
+      reason: 'the system is told what is left, over every task',
+    );
+  });
 
   test('closing the registry ends every task', () async {
     final first = await registry.open(step);

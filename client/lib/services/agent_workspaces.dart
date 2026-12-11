@@ -64,6 +64,11 @@ class AgentWorkspaceIndex {
 /// Reads the workspace/task catalog exposed by the unified Agent Shell bridge
 /// plugin (`GET /workspaces?agent=<id>`) — no agent host is started for this.
 class AgentWorkspaceClient {
+  /// Stands in for the bridge's answer while under test, or for the fixed
+  /// data of the demo. Null in normal use.
+  static Future<AgentWorkspaceIndex> Function(String target, {String? agent})?
+  debugFetch;
+
   static Uri workspaceEndpoint(String wsTarget, {String? agent}) {
     final uri = Uri.parse(wsTarget);
     final scheme = uri.scheme == 'wss' || uri.scheme == 'https'
@@ -91,6 +96,8 @@ class AgentWorkspaceClient {
     String? agent,
     Duration timeout = const Duration(seconds: 8),
   }) async {
+    final standIn = debugFetch;
+    if (standIn != null) return standIn(wsTarget, agent: agent);
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client.getUrl(

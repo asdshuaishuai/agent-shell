@@ -1,14 +1,11 @@
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
-import 'package:agent_shell_mvp/models/mini_app.dart';
-import 'package:agent_shell_mvp/pages/acp_mini_app_page.dart';
+import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
-import 'package:agent_shell_mvp/services/bridge_credentials.dart';
-import 'package:agent_shell_mvp/services/secure_store.dart';
-import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_agent_session.dart';
+import 'support/workbench_harness.dart';
 
 /// A tool call carrying [chars] characters of output text.
 AcpToolCall bigTool(int index, {int chars = 19900}) => AcpToolCall(
@@ -20,17 +17,10 @@ AcpToolCall bigTool(int index, {int chars = 19900}) => AcpToolCall(
 );
 
 void main() {
-  setUp(() {
-    AppStrings.current = AppStrings.forLocale(const Locale('en'));
-    secureStoreForTesting = MemorySecureStore();
-    // The page would otherwise read the token file of the machine running it.
-    BridgeCredentials.debugTokenFile = '/nonexistent/bridge-token';
-  });
+  setUp(prepareWorkbenchTest);
 
   tearDown(() {
-    secureStoreForTesting = null;
-    BridgeCredentials.debugTokenFile = null;
-    AcpMiniAppPage.debugSessionFactory = null;
+    endWorkbenchTest();
   });
 
   /// A window tall enough for the whole transcript to be laid out, so every
@@ -40,25 +30,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final session = FakeAgentSession();
-    AcpMiniAppPage.debugSessionFactory = (app, target) async => session;
+    WorkbenchPage.debugSessionFactory = (app, target) async => session;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: AcpMiniAppPage(
-          app: MiniApp(
-            id: 'step',
-            name: 'StepCode',
-            kind: MiniAppKind.acp,
-            accentHex: '#7C3AED',
-            acp: const AcpSpec(
-              transport: AcpTransportKind.step,
-              target: 'ws://127.0.0.1:8799/step',
-            ),
-          ),
-        ),
-      ),
-    );
+    await openWorkbench(tester, app: stepApp(), size: const Size(500, 60000));
     // Settling stops once no frame is due; the scroll debounce still runs.
     await tester.pump(const Duration(seconds: 1));
     return session;

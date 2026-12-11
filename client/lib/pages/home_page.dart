@@ -12,7 +12,6 @@ import '../services/icon_resolver.dart';
 import '../services/local_agents.dart';
 import '../services/mini_app_store.dart';
 import '../services/scan_payload.dart';
-import 'acp_mini_app_page.dart';
 import 'add_dialogs.dart';
 import 'scan_page.dart';
 import '../ui/adaptive_input.dart';
@@ -24,6 +23,7 @@ import '../widgets/connect_sheet.dart';
 import '../widgets/connect_tile.dart';
 import '../widgets/insecure_transport_dialog.dart';
 import '../widgets/mini_app_card.dart';
+import '../workbench/workbench_page.dart';
 import 'web_mini_app_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -114,7 +114,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (context) => AcpMiniAppPage(app: app)),
+      MaterialPageRoute<void>(
+        builder: (context) => WorkbenchPage(
+          app: app,
+          // The workbench can start a task of any other agent it holds.
+          agents: [
+            for (final other in _store.apps)
+              if (other.id != app.id &&
+                  other.kind == MiniAppKind.acp &&
+                  other.acp != null)
+                other,
+          ],
+        ),
+      ),
     );
   }
 

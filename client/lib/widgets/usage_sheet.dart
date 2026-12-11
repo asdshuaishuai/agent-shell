@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
+import '../services/acp_session.dart' show formatTokenCount;
 import '../ui/adaptive_input.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_widgets.dart';
-
-String _formatTokens(int count) {
-  if (count >= 1000000) return '${(count / 1000000).toStringAsFixed(1)}M';
-  if (count >= 1000) return '${(count / 1000).toStringAsFixed(1)}k';
-  return '$count';
-}
 
 /// Context-window and session-token summary for the current Agent. Phones
 /// get a bottom sheet; tablets and desktop get a dialog in the middle of the
@@ -49,7 +44,7 @@ Future<void> showUsageSheet(
         ],
       ),
       const SizedBox(height: 8),
-      _ContextCard(used: contextUsed, size: contextSize),
+      ContextUsageCard(used: contextUsed, size: contextSize),
       if (totalTokens > 0 ||
           inputTokens > 0 ||
           outputTokens > 0 ||
@@ -57,7 +52,7 @@ Future<void> showUsageSheet(
           cachedWriteTokens > 0 ||
           thoughtTokens > 0) ...[
         const SizedBox(height: 16),
-        _SessionTotals(
+        SessionTokens(
           input: inputTokens,
           output: outputTokens,
           total: totalTokens,
@@ -112,8 +107,9 @@ Future<void> showUsageSheet(
   );
 }
 
-class _ContextCard extends StatelessWidget {
-  const _ContextCard({required this.used, required this.size});
+/// How full the agent's context window is, and what is left of it.
+class ContextUsageCard extends StatelessWidget {
+  const ContextUsageCard({super.key, required this.used, required this.size});
 
   final int used;
   final int size;
@@ -155,7 +151,7 @@ class _ContextCard extends StatelessWidget {
           const SizedBox(height: 14),
           if (hasData) ...[
             Text(
-              _formatTokens(remaining),
+              formatTokenCount(remaining),
               style: theme.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -182,8 +178,8 @@ class _ContextCard extends StatelessWidget {
               s.t(
                 'usage.usedOf',
                 args: {
-                  'used': _formatTokens(used),
-                  'size': _formatTokens(size),
+                  'used': formatTokenCount(used),
+                  'size': formatTokenCount(size),
                 },
               ),
               style: theme.textTheme.bodySmall?.copyWith(
@@ -203,8 +199,10 @@ class _ContextCard extends StatelessWidget {
   }
 }
 
-class _SessionTotals extends StatelessWidget {
-  const _SessionTotals({
+/// What the turn so far has used, token by token.
+class SessionTokens extends StatelessWidget {
+  const SessionTokens({
+    super.key,
     required this.input,
     required this.output,
     required this.total,
@@ -256,7 +254,7 @@ class _SessionTotals extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    _formatTokens(row.$2),
+                    formatTokenCount(row.$2),
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontFamily: 'monospace',
                     ),

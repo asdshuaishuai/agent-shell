@@ -1,22 +1,86 @@
-part of 'acp_mini_app_page.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
-/// Decode each agent-supplied image once per AcpImage instance; streaming
-/// rebuilds must not allocate a new bitmap every frame.
-final Expando<Uint8List> _decodedImageCache = Expando<Uint8List>();
+import 'package:a2ui_flutter/a2ui_flutter.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Chat timeline cards (user/agent/thought/tool/plan/permission/...).
+import '../../l10n/app_strings.dart';
+import '../../services/acp_session.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/app_widgets.dart';
+import '../../widgets/diff_view.dart';
+import '../chat_item.dart';
+import '../panes/output_pane.dart';
+import '../task_controller.dart';
+import '../workspace_change.dart';
+import 'code_highlighter.dart';
+import 'file_change_view.dart';
+import 'json_block.dart';
+import 'markdown_text.dart';
+
+/// One entry of a conversation, drawn.
 ///
-/// Kept as an extension in the same library so the cards can read the page's
-/// private state without widening its public surface.
-extension _AcpChatCards on _AcpMiniAppPageState {
-  Widget _itemWidget(ChatItem item, bool wide) {
+/// The entry is updated in place while the agent streams into it and while a
+/// tool call is completed. The conversation view rebuilds this widget with
+/// every change of the task, which is what keeps it current.
+class ChatItemView extends StatefulWidget {
+  const ChatItemView({
+    super.key,
+    required this.item,
+    required this.controller,
+    required this.highlighter,
+    this.wide = false,
+    this.onOpenDiff,
+  });
+
+  final ChatItem item;
+  final TaskController controller;
+
+  /// Shared with the conversation, which owns the highlight cache.
+  final CodeHighlighter highlighter;
+
+  /// A wide layout reads as a page: the ask is a block, the answer is text,
+  /// a tool call is one line, and a file's change is shown in a tab.
+  final bool wide;
+
+  /// Asks to show how the task changed the file at this path, in a tab.
+  final ValueChanged<String>? onOpenDiff;
+
+  @override
+  State<ChatItemView> createState() => _ChatItemViewState();
+}
+
+class _ChatItemViewState extends State<ChatItemView> {
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final wide = widget.wide;
+    if (wide) {
+      return switch (item.kind) {
+        ChatItemKind.user => _widePrompt(item),
+        ChatItemKind.agent => _wideText(item),
+        ChatItemKind.thought => _wideThought(item),
+        ChatItemKind.tool => _wideTool(item),
+        // The page leaves the plan to a panel; the caller takes its entries
+        // out of what is listed.
+        ChatItemKind.system => _systemChip(item),
+        ChatItemKind.notice => _noticeCard(item),
+        ChatItemKind.permission => _permissionCard(item),
+        ChatItemKind.error => _errorCard(item),
+        ChatItemKind.image => _imageCard(item),
+        ChatItemKind.resource => _resourceCard(item),
+        ChatItemKind.a2ui => _a2uiCard(item),
+        ChatItemKind.plan => const SizedBox.shrink(),
+      };
+    }
     return switch (item.kind) {
       ChatItemKind.user => _userBubble(item),
       ChatItemKind.agent => _agentBubble(item),
       ChatItemKind.thought => _thoughtBubble(item),
       ChatItemKind.system => _systemChip(item),
       ChatItemKind.notice => _noticeCard(item),
-      ChatItemKind.tool => _toolCard(item, wide),
+      ChatItemKind.tool => _toolCard(item),
       ChatItemKind.plan => _planCard(item),
       ChatItemKind.a2ui => _a2uiCard(item),
       ChatItemKind.permission => _permissionCard(item),
@@ -87,7 +151,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
               color: theme.colorScheme.outline.withValues(alpha: 0.7),
             ),
           ),
-          child: _markdown(item.text),
+          child: agentMarkdown(item.text, widget.highlighter),
         ),
       ),
     );
@@ -119,7 +183,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
             children: [
               Align(
                 alignment: Alignment.centerLeft,
-                child: _markdown(item.text),
+                child: agentMarkdown(item.text, widget.highlighter),
               ),
             ],
           ),
@@ -169,7 +233,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     );
   }
 
-  Widget _toolCard(ChatItem item, bool wide) {
+  Widget _toolCard(ChatItem item) {
     final theme = Theme.of(context);
     final status = item.status ?? '';
     final color = switch (status) {
@@ -178,7 +242,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
       'inProgress' => AppColors.cyan,
       _ => theme.colorScheme.outline,
     };
-    final visibleDiffs = wide ? const <AcpDiff>[] : item.diffs;
+    final visibleDiffs = item.diffs;
     final hasDetails =
         item.toolTexts.isNotEmpty ||
         visibleDiffs.isNotEmpty ||
@@ -194,7 +258,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(11),
       ),
-      child: Icon(_toolIcon(item.toolKind), size: 18, color: color),
+      child: Icon(operationIcon(item.toolKind), size: 18, color: color),
     );
 
     final header = Row(
@@ -203,7 +267,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            item.title ?? AppStrings.current.t('acp.tool'),
+            item.toolTitle ?? AppStrings.current.t('acp.tool'),
             style: theme.textTheme.titleSmall,
           ),
         ),
@@ -228,7 +292,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
                     children: [
                       Expanded(
                         child: Text(
-                          item.title ?? AppStrings.current.t('acp.tool'),
+                          item.toolTitle ?? AppStrings.current.t('acp.tool'),
                           style: theme.textTheme.titleSmall,
                         ),
                       ),
@@ -244,7 +308,7 @@ extension _AcpChatCards on _AcpMiniAppPageState {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: _markdown(text),
+                          child: agentMarkdown(text, widget.highlighter),
                         ),
                       ),
                     for (final diff in visibleDiffs)
@@ -267,12 +331,12 @@ extension _AcpChatCards on _AcpMiniAppPageState {
                         child: _resourceTile(resource),
                       ),
                     if (item.rawInput != null)
-                      _JsonBlock(
+                      JsonBlock(
                         label: AppStrings.current.t('acp.input'),
                         value: item.rawInput,
                       ),
                     if (item.rawOutput != null)
-                      _JsonBlock(
+                      JsonBlock(
                         label: AppStrings.current.t('acp.output'),
                         value: item.rawOutput,
                       ),
@@ -292,15 +356,195 @@ extension _AcpChatCards on _AcpMiniAppPageState {
     _ => AppStrings.current.t('acp.statusUnknown'),
   };
 
-  static IconData _toolIcon(String? kind) => switch (kind) {
-    'edit' => Icons.edit_outlined,
-    'delete' => Icons.delete_outline,
-    'move' => Icons.drive_file_move_outline,
-    'search' => Icons.search,
-    'execute' => Icons.terminal,
-    'think' => Icons.psychology_outlined,
-    _ => Icons.build_outlined,
-  };
+  // -------------------------------------------------------------------------
+  // The wide transcript: a page, read from the top.
+
+  /// What the user asked, as a block across the column. On a desk a turn
+  /// reads top down, so the ask does not sit off to the right.
+  Widget _widePrompt(ChatItem item) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final tint = theme.colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: dark ? 0.17 : 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: tint.withValues(alpha: 0.16)),
+        ),
+        child: SelectableText(
+          item.text,
+          style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+        ),
+      ),
+    );
+  }
+
+  /// What the agent wrote, as text on the page rather than in a card.
+  Widget _wideText(ChatItem item) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: agentMarkdown(item.text, widget.highlighter),
+    ),
+  );
+
+  /// A thought as one line, which folds open on the thought itself.
+  Widget _wideThought(ChatItem item) {
+    final theme = Theme.of(context);
+    return _fold(
+      leading: Icon(
+        Icons.psychology_outlined,
+        size: 17,
+        color: theme.colorScheme.primary,
+      ),
+      title: Text(
+        AppStrings.current.t('acp.thinking'),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+        ),
+      ),
+      children: [
+        DefaultTextStyle.merge(
+          style: TextStyle(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+            fontStyle: FontStyle.italic,
+          ),
+          child: agentMarkdown(item.text, widget.highlighter),
+        ),
+      ],
+    );
+  }
+
+  /// A tool call as one line: what it did, the files it changed (each a way
+  /// to its change) and how it went, when that is not simply done. What it
+  /// has to say beyond that folds open under the line.
+  Widget _wideTool(ChatItem item) {
+    final theme = Theme.of(context);
+    final status = item.status ?? '';
+    final failed = status == 'failed' || status == 'error';
+    final running = status == 'inProgress';
+    final color = failed
+        ? theme.colorScheme.error
+        : running
+        ? AppColors.cyan
+        : status == 'completed'
+        ? AppColors.teal
+        : theme.colorScheme.outline;
+    final open = widget.onOpenDiff;
+
+    final details = <Widget>[
+      for (final text in item.toolTexts)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: agentMarkdown(text, widget.highlighter),
+        ),
+      for (final image in item.images)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _imageContent(image, maxHeight: 240),
+        ),
+      for (final resource in item.resources)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: _resourceTile(resource),
+        ),
+      if (item.rawInput != null)
+        JsonBlock(
+          label: AppStrings.current.t('acp.input'),
+          value: item.rawInput,
+        ),
+      if (item.rawOutput != null)
+        JsonBlock(
+          label: AppStrings.current.t('acp.output'),
+          value: item.rawOutput,
+        ),
+    ];
+
+    return _fold(
+      leading: Icon(operationIcon(item.toolKind), size: 17, color: color),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              item.toolTitle ?? AppStrings.current.t('acp.tool'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+                height: 1.3,
+              ),
+            ),
+          ),
+          for (final diff in item.diffs) ...[
+            const SizedBox(width: 10),
+            _FileChip(
+              diff: diff,
+              onTap: open == null ? null : () => open(diff.path),
+            ),
+          ],
+          if (status.isNotEmpty && status != 'completed') ...[
+            const SizedBox(width: 10),
+            Text(
+              _statusLabel(status),
+              style: theme.textTheme.labelSmall?.copyWith(color: color),
+            ),
+          ],
+        ],
+      ),
+      expanded: item.images.isNotEmpty,
+      children: details,
+    );
+  }
+
+  /// One line that folds open on [children]. With nothing under it the line
+  /// stays shut.
+  Widget _fold({
+    required Widget leading,
+    required Widget title,
+    bool expanded = false,
+    List<Widget> children = const [],
+  }) {
+    final theme = Theme.of(context);
+    if (children.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+        child: Row(
+          children: [
+            SizedBox(width: 17, child: leading),
+            const SizedBox(width: 15),
+            Expanded(child: title),
+          ],
+        ),
+      );
+    }
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.45);
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: Material(
+        color: Colors.transparent,
+        child: ExpansionTile(
+          initiallyExpanded: expanded,
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          minTileHeight: 36,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+          childrenPadding: const EdgeInsets.fromLTRB(40, 0, 12, 10),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          iconColor: muted,
+          collapsedIconColor: muted,
+          leading: leading,
+          title: title,
+          children: children,
+        ),
+      ),
+    );
+  }
 
   Widget _planCard(ChatItem item) {
     final theme = Theme.of(context);
@@ -516,38 +760,50 @@ extension _AcpChatCards on _AcpMiniAppPageState {
                 children: [
                   TextButton(
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
+                      minimumSize: Size(0, isTouchLayout(context) ? 44 : 34),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
                     onPressed: item.resolvingPermission
                         ? null
-                        : () => _cancelPermission(item),
+                        : () => widget.controller.cancelPermission(item),
                     child: Text(AppStrings.current.t('common.cancel')),
                   ),
                   for (final option in request.options)
                     option.kind.contains('allow')
                         ? FilledButton(
                             style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 44),
+                              minimumSize: Size(
+                                0,
+                                isTouchLayout(context) ? 44 : 34,
+                              ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                               ),
                             ),
                             onPressed: item.resolvingPermission
                                 ? null
-                                : () => _respondPermission(item, option),
+                                : () => widget.controller.respondPermission(
+                                    item,
+                                    option,
+                                  ),
                             child: Text(option.name),
                           )
                         : OutlinedButton(
                             style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 44),
+                              minimumSize: Size(
+                                0,
+                                isTouchLayout(context) ? 44 : 34,
+                              ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                               ),
                             ),
                             onPressed: item.resolvingPermission
                                 ? null
-                                : () => _respondPermission(item, option),
+                                : () => widget.controller.respondPermission(
+                                    item,
+                                    option,
+                                  ),
                             child: Text(option.name),
                           ),
                 ],
@@ -737,6 +993,72 @@ extension _AcpChatCards on _AcpMiniAppPageState {
             color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// Decode each agent-supplied image once per AcpImage instance; streaming
+// rebuilds must not allocate a new bitmap every frame.
+final Expando<Uint8List> _decodedImageCache = Expando<Uint8List>();
+
+/// A file a tool call changed, with how much of it: a way to its change.
+class _FileChip extends StatelessWidget {
+  const _FileChip({required this.diff, required this.onTap});
+
+  final AcpDiff diff;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final change = WorkspaceFileChange(
+      path: diff.path,
+      oldText: diff.oldText,
+      newText: diff.newText,
+    );
+    final style = theme.textTheme.labelSmall?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Tooltip(
+      message: diff.path,
+      waitDuration: const Duration(milliseconds: 500),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.55,
+        ),
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  fileChangeIcon(change.status),
+                  size: 13,
+                  color: fileChangeColor(context, change.status),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  diff.path.split('/').last,
+                  style: style?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '+${change.additions}',
+                  style: style?.copyWith(color: AppColors.teal),
+                ),
+                Text(
+                  ' −${change.removals}',
+                  style: style?.copyWith(color: theme.colorScheme.error),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

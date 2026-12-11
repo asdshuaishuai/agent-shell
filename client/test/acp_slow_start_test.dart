@@ -3,17 +3,15 @@ import 'dart:io';
 
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/models/mini_app.dart';
-import 'package:agent_shell_mvp/pages/acp_mini_app_page.dart';
+import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
-import 'package:agent_shell_mvp/services/bridge_credentials.dart';
-import 'package:agent_shell_mvp/services/secure_store.dart';
 import 'package:agent_shell_mvp/services/step_session.dart';
-import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_agent_session.dart';
 import 'support/fake_step_socket.dart';
+import 'support/workbench_harness.dart';
 
 /// StepCode connects every MCP server in its config before it answers
 /// `initialize`, and reports one that cannot start while doing so.
@@ -21,17 +19,10 @@ void main() {
   const stepAddress = 'ws://127.0.0.1:8799/step';
   String hint() => AppStrings.current.t('acp.slowStart');
 
-  setUp(() {
-    AppStrings.current = AppStrings.forLocale(const Locale('en'));
-    secureStoreForTesting = MemorySecureStore();
-    // The page would otherwise read the token file of the machine running it.
-    BridgeCredentials.debugTokenFile = '/nonexistent/bridge-token';
-  });
+  setUp(prepareWorkbenchTest);
 
   tearDown(() {
-    secureStoreForTesting = null;
-    BridgeCredentials.debugTokenFile = null;
-    AcpMiniAppPage.debugSessionFactory = null;
+    endWorkbenchTest();
     StepSession.debugSocketFactory = null;
   });
 
@@ -52,16 +43,13 @@ void main() {
     Future<AgentSession> Function() starting,
   ) async {
     var asked = false;
-    AcpMiniAppPage.debugSessionFactory = (app, target) {
+    WorkbenchPage.debugSessionFactory = (app, target) {
       asked = true;
       return starting();
     };
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: AcpMiniAppPage(app: app),
-      ),
-    );
+    // A phone: the only place that says "Connecting session…" is the
+    // conversation itself.
+    await openWorkbench(tester, app: app, size: const Size(390, 844));
     for (var i = 0; i < 20 && !asked; i++) {
       await tester.pump(const Duration(milliseconds: 20));
     }
@@ -88,6 +76,8 @@ void main() {
     expect(find.text(hint()), findsNothing);
     expect(find.text(AppStrings.current.t('acp.starting')), findsNothing);
     expect(find.text(AppStrings.current.t('acp.emptyTitle')), findsOneWidget);
+    // The sidebar reads the agent's catalog again once a task is in.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a start that fails after the hint shows the failure instead', (
@@ -132,6 +122,7 @@ void main() {
 
     ready.complete(FakeAgentSession());
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('what StepCode reported while starting is in the conversation', (
@@ -142,12 +133,7 @@ void main() {
     // it answers `initialize`, which is before the page listens.
     StepSession.debugSocketFactory = (url, headers) async => socket;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: AcpMiniAppPage(app: stepApp()),
-      ),
-    );
+    await openWorkbench(tester, app: stepApp(), size: const Size(390, 844));
     await tester.pumpAndSettle();
     // The notice scrolls the timeline, which waits a moment before it does.
     await tester.pump(const Duration(seconds: 1));

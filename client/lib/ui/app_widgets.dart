@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
@@ -93,6 +94,7 @@ class AppAvatar extends StatelessWidget {
     required this.accent,
     this.size = 48,
     this.iconPath,
+    this.iconAsset,
   });
 
   final String name;
@@ -102,13 +104,22 @@ class AppAvatar extends StatelessWidget {
   /// Local file parsed from the site or agent. Falls back to initials.
   final String? iconPath;
 
+  /// An image bundled with the app, shown while there is no [iconPath].
+  final String? iconAsset;
+
   @override
   Widget build(BuildContext context) {
     final base = colorFromHex(accent);
     final second = Color.lerp(base, AppColors.cyan, 0.45) ?? base;
     final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     final radius = BorderRadius.circular(size * 0.32);
-    final icon = iconPath;
+    final file = iconPath;
+    final asset = iconAsset;
+    final ImageProvider? image = file != null
+        ? FileImage(File(file))
+        : asset == null
+        ? null
+        : AssetImage(asset);
     return Container(
       width: size,
       height: size,
@@ -129,7 +140,7 @@ class AppAvatar extends StatelessWidget {
           ),
         ],
       ),
-      child: icon == null
+      child: image == null
           ? Center(
               child: Text(
                 initial,
@@ -143,8 +154,8 @@ class AppAvatar extends StatelessWidget {
             )
           : ColoredBox(
               color: Colors.white,
-              child: Image.file(
-                File(icon),
+              child: Image(
+                image: image,
                 fit: BoxFit.cover,
                 width: size,
                 height: size,
@@ -474,6 +485,277 @@ class IconOrb extends StatelessWidget {
         constraints: BoxConstraints.tightFor(width: size, height: size),
         padding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+}
+
+/// The surface a docked part of the workbench is painted on. It is solid, so
+/// text over it stays crisp, and a shade off the conversation's background.
+Color panelColor(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.brightness == Brightness.dark
+      ? AppColors.inkSurface
+      : AppColors.paper;
+}
+
+/// The surface of the status bar: a shade off the panels above it, so the
+/// line under them reads as theirs.
+Color panelColorDark(BuildContext context) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return dark ? AppColors.ink : const Color(0xFFEFF1F7);
+}
+
+/// Where the workbench's conversations are shown; the tab in front takes
+/// the same colour, so it reads as part of what it names.
+Color editorColor(BuildContext context) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return dark ? const Color(0xFF0D1018) : Colors.white;
+}
+
+/// The line between two docked parts.
+Color hairlineColor(BuildContext context) =>
+    Theme.of(context).colorScheme.outline.withValues(alpha: 0.55);
+
+/// Whether fingers, not a pointer, work this layout: targets grow, and the
+/// line between two panels gets more to grab.
+bool isTouchLayout(BuildContext context) {
+  if (kIsWeb) return false;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.android => true,
+    _ => false,
+  };
+}
+
+/// A docked part of the workbench: a solid surface, a hairline on the sides
+/// that face the work, and room for a header above what it holds.
+///
+/// The hairlines are painted over the surface rather than laid out around
+/// it, so a panel given the exact height of its header still fits.
+class PanelFrame extends StatelessWidget {
+  const PanelFrame({
+    super.key,
+    required this.child,
+    this.header,
+    this.left = false,
+    this.top = false,
+    this.right = false,
+  });
+
+  final Widget child;
+  final Widget? header;
+  final bool left;
+  final bool top;
+  final bool right;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = BorderSide(color: hairlineColor(context));
+    return Material(
+      color: panelColor(context),
+      child: Container(
+        foregroundDecoration: BoxDecoration(
+          border: Border(
+            left: left ? line : BorderSide.none,
+            top: top ? line : BorderSide.none,
+            right: right ? line : BorderSide.none,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (header != null) header!,
+            Expanded(child: child),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One tab of a [PanelTabs] row.
+class PanelTab {
+  const PanelTab({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.count = 0,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+
+  /// How much the tab holds; nothing is shown for zero.
+  final int count;
+}
+
+/// The tabs along the top of a docked panel, each with how much it holds.
+///
+/// Where the tabs would not fit with their names, they shrink to their icon
+/// and count.
+class PanelTabs extends StatelessWidget {
+  const PanelTabs({
+    super.key,
+    required this.tabs,
+    required this.selectedId,
+    required this.onSelected,
+    this.height = 36,
+  });
+
+  final List<PanelTab> tabs;
+  final String selectedId;
+  final ValueChanged<String> onSelected;
+
+  /// On a phone the row is also the handle the panel is dragged by, so it is
+  /// given the height of a touch target.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Each tab's share of the row. A tab keeps its name while that fits
+        // at all, and its icon while both fit: a narrow bar still says which
+        // tab is which, where four tabs in a phone's handle show icons only.
+        final share = constraints.maxWidth / tabs.length;
+        final named = tabs.length <= 3 && share >= 72;
+        final withIcon = !named || share >= 108;
+        return SizedBox(
+          height: height,
+          child: Row(
+            children: [
+              for (final tab in tabs)
+                Expanded(
+                  child: Tooltip(
+                    message: tab.label,
+                    child: Semantics(
+                      button: true,
+                      selected: tab.id == selectedId,
+                      label: tab.label,
+                      child: InkWell(
+                        onTap: () => onSelected(tab.id),
+                        child: Container(
+                          constraints: BoxConstraints(minHeight: height),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: named && !withIcon ? 5 : 8,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: tab.id == selectedId
+                                    ? theme.colorScheme.primary
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (withIcon) ...[
+                                Icon(
+                                  tab.icon,
+                                  size: 15,
+                                  color: tab.id == selectedId
+                                      ? theme.colorScheme.primary
+                                      : theme.colorScheme.onSurface.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                ),
+                                if (named) const SizedBox(width: 6),
+                              ],
+                              if (named)
+                                Flexible(
+                                  child: Text(
+                                    tab.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: tab.id == selectedId
+                                              ? theme.colorScheme.onSurface
+                                              : theme.colorScheme.onSurface
+                                                    .withValues(alpha: 0.6),
+                                          fontWeight: tab.id == selectedId
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                  ),
+                                ),
+                              if (tab.count > 0) ...[
+                                const SizedBox(width: 5),
+                                Text(
+                                  '${tab.count}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    color: tab.id == selectedId
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The handle between two panels that share an edge. Dragging it moves the
+/// edge; double-clicking puts it back, see [onReset].
+class Splitter extends StatelessWidget {
+  const Splitter({
+    super.key,
+    required this.axis,
+    required this.onDrag,
+    this.onReset,
+  });
+
+  /// The edge's own direction: a vertical line between panels side by side.
+  final Axis axis;
+
+  /// How far the edge moved under the pointer.
+  final ValueChanged<double> onDrag;
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final touch = isTouchLayout(context);
+    final thickness = touch ? 20.0 : 6.0;
+    final line = hairlineColor(context);
+    return MouseRegion(
+      cursor: axis == Axis.vertical
+          ? SystemMouseCursors.resizeLeftRight
+          : SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragUpdate: axis == Axis.vertical
+            ? (details) => onDrag(details.delta.dx)
+            : null,
+        onVerticalDragUpdate: axis == Axis.horizontal
+            ? (details) => onDrag(details.delta.dy)
+            : null,
+        onDoubleTap: onReset,
+        child: SizedBox(
+          width: axis == Axis.vertical ? thickness : double.infinity,
+          height: axis == Axis.vertical ? double.infinity : thickness,
+          child: Center(
+            child: axis == Axis.vertical
+                ? Container(width: 1, color: line)
+                : Container(height: 1, color: line),
+          ),
+        ),
       ),
     );
   }

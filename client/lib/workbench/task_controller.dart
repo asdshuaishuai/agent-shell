@@ -14,7 +14,6 @@ import '../services/acp_session.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import '../services/bridge_credentials.dart';
-import '../services/live_activity_service.dart';
 import '../services/step_session.dart';
 import '../services/subagent_tracker.dart';
 import '../services/transport_security.dart';
@@ -45,7 +44,7 @@ class TaskController extends ChangeNotifier {
 
   final MiniApp app;
 
-  /// Opens real sessions while null, see [AcpMiniAppPage.debugSessionFactory].
+  /// Opens real sessions while null, see `WorkbenchPage.debugSessionFactory`.
   final AgentSessionFactory? sessionFactory;
 
   /// A StepCode start is called slow once it has outlasted this. StepCode
@@ -57,6 +56,10 @@ class TaskController extends ChangeNotifier {
   /// Asked to keep the newest entry in view; what "bottom" is belongs to the
   /// view. [force] follows even when the user scrolled up to read.
   void Function({bool force})? onScrollToBottom;
+
+  /// Told when the requests waiting for the user change, so what the system
+  /// shows outside the app can count every task's; see [TaskRegistry].
+  void Function()? onApprovalsChanged;
 
   /// Entries the transcript may hold.
   static const maxTranscriptItems = 500;
@@ -362,7 +365,7 @@ class TaskController extends ChangeNotifier {
       await _disposeSession();
       _invalidateWorkspace();
       _resetA2ui();
-      unawaited(LiveActivityService.clearApproval());
+      _approvalsChanged();
       _items.clear();
       _omittedItems = 0;
       _subagents.clear();
@@ -463,13 +466,24 @@ class TaskController extends ChangeNotifier {
     _resetA2ui();
     _subagents.clear();
     _focusedSubagentId = null;
-    unawaited(LiveActivityService.clearApproval());
+    _approvalsChanged();
     _error = null;
     _items.clear();
     _omittedItems = 0;
     _workspaceFileCache.clear();
     _invalidateWorkspace();
     notifyListeners();
+  }
+
+  /// Starts the task over after it failed to connect, where it was. Returns
+  /// false when there is nowhere to go back to, because the task never
+  /// learned where it lives: the caller then has to find out again.
+  Future<bool> retry() async {
+    final selection = _selection;
+    if (selection == null || _closed) return false;
+    resetForRetry();
+    await connect(selection: selection, target: _targetFor(selection));
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -536,7 +550,7 @@ class TaskController extends ChangeNotifier {
       _pendingApprovalIds.remove(request.id);
       if (_closed) return;
       _changed(() => item.resolvedOption = option.name);
-      unawaited(_syncApprovalActivity());
+      _approvalsChanged();
     } finally {
       item.resolvingPermission = false;
     }
@@ -559,7 +573,7 @@ class TaskController extends ChangeNotifier {
       _changed(
         () => item.resolvedOption = AppStrings.current.t('acp.cancelled'),
       );
-      unawaited(_syncApprovalActivity());
+      _approvalsChanged();
     } finally {
       item.resolvingPermission = false;
     }
@@ -604,7 +618,7 @@ class TaskController extends ChangeNotifier {
       unawaited(_subscription?.cancel());
       _subscription = null;
       unawaited(session?.dispose());
-      unawaited(LiveActivityService.clearApproval());
+      _approvalsChanged();
       _changed(() {
         _busy = false;
         _streaming = false;
@@ -690,7 +704,7 @@ class TaskController extends ChangeNotifier {
         _items.add(ChatItem.permission(event));
         _streaming = false;
       });
-      unawaited(_syncApprovalActivity());
+      _approvalsChanged();
     } else if (event is AcpImage) {
       _changed(() {
         _items.add(ChatItem.image(event));
@@ -723,7 +737,7 @@ class TaskController extends ChangeNotifier {
       });
     } else if (event is AcpFailure) {
       _pendingApprovalIds.clear();
-      unawaited(LiveActivityService.clearApproval());
+      _approvalsChanged();
       _changed(() {
         _items.add(ChatItem.error(event.message));
         _busy = false;
@@ -863,24 +877,8 @@ class TaskController extends ChangeNotifier {
     onScrollToBottom?.call(force: force);
   }
 
-  Future<void> _syncApprovalActivity() async {
-    if (_pendingApprovalIds.isEmpty) {
-      await LiveActivityService.clearApproval();
-      return;
-    }
-    final strings = AppStrings.current;
-    final count = _pendingApprovalIds.length;
-    await LiveActivityService.showApproval(
-      session: app.name,
-      title: strings.t('liveActivity.title'),
-      // Tool titles can contain commands or prompt text; keep the lock screen
-      // generic and only show the pending count.
-      tool: strings.t('acp.tool'),
-      detail: count == 1
-          ? strings.t('liveActivity.detailOne')
-          : strings.t('liveActivity.detailMany', args: {'count': count}),
-      count: count,
-    );
+  void _approvalsChanged() {
+    onApprovalsChanged?.call();
   }
 
   void _invalidateWorkspace() {
@@ -939,7 +937,7 @@ class TaskController extends ChangeNotifier {
     _slowStartTimer = null;
     _pendingChunks.clear();
     _pendingApprovalIds.clear();
-    unawaited(LiveActivityService.clearApproval());
+    _approvalsChanged();
     final closing = _disposeSession();
     _surfaceCreatedSub?.unsubscribe();
     _surfaceDeletedSub?.unsubscribe();

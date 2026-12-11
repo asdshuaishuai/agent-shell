@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import '../models/workspace_selection.dart';
 import '../services/bridge_agents.dart';
+import '../services/live_activity_service.dart';
 import 'task_controller.dart';
 
 /// A task the workbench keeps open, i.e. one tab.
@@ -49,10 +51,14 @@ typedef TaskSummary = ({
 /// so opening one more gives up the session of the task that has gone
 /// unattended longest; a task that is running a turn or waiting for the user
 /// is never asked to.
+///
+/// Requests waiting for the user are counted over every task for what the
+/// system shows outside the app, so one task clearing its own never hides
+/// another's.
 class TaskRegistry extends ChangeNotifier {
   TaskRegistry({this.sessionFactory, this.defaultMaxHosts = 2});
 
-  /// Opens real sessions while null, see [AcpMiniAppPage.debugSessionFactory].
+  /// Opens real sessions while null, see `WorkbenchPage.debugSessionFactory`.
   final AgentSessionFactory? sessionFactory;
 
   /// Sessions an agent keeps alive when its bridge has not said.
@@ -65,6 +71,7 @@ class TaskRegistry extends ChangeNotifier {
   final Map<String, int> _maxHosts = {};
   final Map<String, TaskSummary> _summaries = {};
   final Map<String, VoidCallback> _listeners = {};
+  int _approvalsShown = 0;
   String? _activeId;
   int _created = 0;
   bool _closed = false;
@@ -125,6 +132,7 @@ class TaskRegistry extends ChangeNotifier {
     );
     _listen(entry);
     _tasks.add(entry);
+    entry.controller.onApprovalsChanged = _syncApprovalActivity;
     _summaries[entry.id] = summaryOf(entry.controller);
     _activeId = entry.id;
     notifyListeners();
@@ -183,6 +191,7 @@ class TaskRegistry extends ChangeNotifier {
       }
     }
     notifyListeners();
+    _syncApprovalActivity();
     await entry.controller.close();
   }
 
@@ -197,6 +206,7 @@ class TaskRegistry extends ChangeNotifier {
     _tasks.clear();
     _activeId = null;
     _summaries.clear();
+    _syncApprovalActivity();
     dispose();
     for (final entry in entries) {
       await entry.controller.close();
@@ -220,8 +230,11 @@ class TaskRegistry extends ChangeNotifier {
       final after = summaryOf(entry.controller);
       _summaries[entry.id] = after;
       // The registry speaks up when a tab, a badge or the status bar has to
-      // change. Text streaming into the task in front is that view's business.
-      if (before != after) notifyListeners();
+      // change, and at whatever the task in front says: its plan, output and
+      // changes are shown around it. What a task behind says is its own
+      // view's business until it is in front.
+      if (before != after || _activeId == entry.id) notifyListeners();
+      _syncApprovalActivity();
     };
     _listeners[entry.id] = listener;
     entry.controller.addListener(listener);
@@ -229,6 +242,42 @@ class TaskRegistry extends ChangeNotifier {
 
   void _unlisten(TaskEntry entry) {
     entry.controller.removeListener(_listeners.remove(entry.id) ?? () {});
+    entry.controller.onApprovalsChanged = null;
+  }
+
+  /// Shows every request that waits for the user, over every open task.
+  void _syncApprovalActivity() {
+    final waiting = [
+      for (final entry in _tasks)
+        if (entry.controller.pendingApprovals.isNotEmpty) entry,
+    ];
+    var count = 0;
+    for (final entry in waiting) {
+      count += entry.controller.pendingApprovals.length;
+    }
+    if (count == _approvalsShown) return;
+    _approvalsShown = count;
+    if (waiting.isEmpty) {
+      unawaited(LiveActivityService.clearApproval());
+      return;
+    }
+    final strings = AppStrings.current;
+    unawaited(
+      LiveActivityService.showApproval(
+        session: waiting
+            .map((entry) => entry.controller.app.name)
+            .toSet()
+            .join(', '),
+        title: strings.t('liveActivity.title'),
+        // Tool titles can contain commands or prompt text; keep the lock
+        // screen generic and only show the pending count.
+        tool: strings.t('acp.tool'),
+        detail: count == 1
+            ? strings.t('liveActivity.detailOne')
+            : strings.t('liveActivity.detailMany', args: {'count': count}),
+        count: count,
+      ),
+    );
   }
 
   /// Whose host pool an app's sessions come from.

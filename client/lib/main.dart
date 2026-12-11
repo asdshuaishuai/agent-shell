@@ -9,11 +9,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_strings.dart';
 import 'l10n/locale_controller.dart';
 import 'models/mini_app.dart';
-import 'pages/acp_mini_app_page.dart';
 import 'pages/home_page.dart';
 import 'services/icon_resolver.dart';
 import 'services/live_activity_service.dart';
 import 'ui/app_theme.dart';
+import 'workbench/demo/demo_workbench.dart';
+import 'workbench/workbench_page.dart';
 
 const _initialAcp = String.fromEnvironment('INITIAL_ACP');
 const _initialAcpSilent = bool.fromEnvironment('INITIAL_ACP_SILENT');
@@ -39,7 +40,12 @@ Future<void> main() async {
   runApp(
     RepaintBoundary(
       key: _screenshotKey,
-      child: AgentShellApp(localeController: localeController),
+      child: AgentShellApp(
+        localeController: localeController,
+        demo: demoWorkbench
+            ? DemoOptions.fromEnvironment(Platform.environment)
+            : null,
+      ),
     ),
   );
   // Clear any approval Live Activity left over from a previous launch. This
@@ -68,9 +74,12 @@ Future<void> main() async {
 }
 
 class AgentShellApp extends StatelessWidget {
-  const AgentShellApp({super.key, required this.localeController});
+  const AgentShellApp({super.key, required this.localeController, this.demo});
 
   final LocaleController localeController;
+
+  /// Set when the workbench starts with fixed data in it, see [DemoWorkbench].
+  final DemoOptions? demo;
 
   @override
   Widget build(BuildContext context) {
@@ -81,8 +90,8 @@ class AgentShellApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(Brightness.light),
         darkTheme: buildAppTheme(Brightness.dark),
-        themeMode: ThemeMode.system,
-        locale: localeController.locale,
+        themeMode: demo?.themeMode ?? ThemeMode.system,
+        locale: demo?.locale ?? localeController.locale,
         supportedLocales: const [
           Locale('en'),
           Locale('zh'),
@@ -117,8 +126,10 @@ class AgentShellApp extends StatelessWidget {
             child: child ?? const SizedBox.shrink(),
           );
         },
-        home: _initialBridge.isNotEmpty
-            ? AcpMiniAppPage(
+        home: demo != null
+            ? DemoWorkbench(options: demo!)
+            : _initialBridge.isNotEmpty
+            ? WorkbenchPage(
                 app: MiniApp(
                   id: 'initial-bridge',
                   name: switch (_initialBridgeAgent) {
@@ -146,7 +157,7 @@ class AgentShellApp extends StatelessWidget {
                 initialPrompt: _initialPrompt.isEmpty ? null : _initialPrompt,
               )
             : _initialStep.isNotEmpty
-            ? AcpMiniAppPage(
+            ? WorkbenchPage(
                 app: MiniApp(
                   id: 'initial-step',
                   name: 'StepCode',
@@ -164,7 +175,7 @@ class AgentShellApp extends StatelessWidget {
             : Builder(
                 builder: (context) {
                   final strings = AppStrings.of(context);
-                  return AcpMiniAppPage(
+                  return WorkbenchPage(
                     app: MiniApp(
                       id: 'initial-acp',
                       name: strings.t('acp.demoName'),
