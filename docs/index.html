@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Shell — 一个入口，连接所有 Agent</title>
+  <meta name="description" content="Agent Shell：Flutter 客户端 + 原生 Agent 插件桥。统一连接 ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex。">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./">
+      <span class="brand-mark">AS</span>
+      <span>Agent Shell</span>
+    </a>
+    <nav>
+      <a href="#features">功能</a>
+      <a href="#screens">截图</a>
+      <a href="#start">开始</a>
+      <a href="#license">许可证</a>
+      <a class="nav-cta" href="https://github.com/asdshuaishuai/agent-shell">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">FLUTTER CLIENT · NATIVE PLUGINS · ACP / STEP SDK</p>
+        <h1>一个入口。<br><span>所有 Agent。</span></h1>
+        <p class="lead">
+          不内置模型，不重写 Agent。Agent Shell 只负责发现入口、建立连接，
+          把对话、工具、文件改动、计划、子代理和用量渲染成一个统一的小应用。
+        </p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/asdshuaishuai/agent-shell">查看源码</a>
+          <a class="button" href="https://github.com/asdshuaishuai/agent-shell/releases/latest">下载 Release</a>
+          <a class="button ghost" href="https://github.com/asdshuaishuai/agent-shell/blob/main/NOTICE.md">项目声明</a>
+        </div>
+        <div class="agents" aria-label="支持的 Agent">
+          <span>ZCode</span><span>StepCode</span><span>MiniMax Code</span>
+          <span>DeepSeek Harness</span><span>Claude Code</span><span>Codex</span>
+        </div>
+      </div>
+      <div class="hero-shot">
+        <img src="screenshots/subagents-macos.png" alt="Agent Shell 桌面三栏工作区">
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="section-head">
+        <p class="eyebrow">为什么是 Agent Shell</p>
+        <h2>一个容器，而不是另一个 Agent</h2>
+        <p>每个 Agent 保持自己的进程、登录态和工具循环；客户端只做统一交互层。</p>
+      </div>
+      <div class="grid">
+        <article class="card">
+          <h3>本机直连 / 远程桥接</h3>
+          <p>macOS 上 dsh、mcode、Claude、Codex 的 loopback 目标直接走本地 stdio；LAN 和远程才走插件桥接。</p>
+        </article>
+        <article class="card">
+          <h3>一个端口，一个 Agent 一个 path</h3>
+          <p>插件共享 8790，通过 /zcode、/step、/mcode、/dsh、/claude、/codex 区分，支持 hub 与 link 双拓扑。</p>
+        </article>
+        <article class="card">
+          <h3>三栏工作区</h3>
+          <p>左侧任务/工作区，中间 Agent 流，右侧文件改动、操作日志与子代理。窄屏自动收成 64pt 图标栏。</p>
+        </article>
+        <article class="card">
+          <h3>计划与子代理</h3>
+          <p>计划固定在 chat 右上角；子代理在宽屏进日志，竖屏是浮动状态列 + 右侧二级窗口。</p>
+        </article>
+        <article class="card">
+          <h3>用量与剩余</h3>
+          <p>标题栏显示上下文剩余；面板展示已用/上限、百分比和本会话输入/输出/缓存/思考 Token。</p>
+        </article>
+        <article class="card">
+          <h3>传输安全</h3>
+          <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="screens" class="section">
+      <div class="section-head">
+        <p class="eyebrow">SCREENS</p>
+        <h2>桌面与移动端一致的心智模型</h2>
+        <p>竖屏保持单列；宽屏展开三栏；计划、子代理、用量在两端使用同一套组件。</p>
+      </div>
+      <div class="gallery">
+        <figure class="wide">
+          <img src="screenshots/subagents-macos.png" alt="macOS 三栏工作区与子代理">
+          <figcaption>macOS · 三栏工作区 + 子代理</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/usage-sheet.png" alt="用量与剩余面板">
+          <figcaption>用量与剩余</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/mcode-ios-chat.png" alt="MiniMax Code iOS">
+          <figcaption>MiniMax Code · iOS</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/stepcode-ios-chat.png" alt="StepCode iOS">
+          <figcaption>StepCode · iOS</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/dsh-ios-chat.png" alt="DeepSeek Harness iOS">
+          <figcaption>DeepSeek Harness · iOS</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/subagents-ios-detail.png" alt="子代理详情">
+          <figcaption>子代理 · 右侧二级窗口</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="start" class="section split">
+      <div>
+        <p class="eyebrow">QUICK START</p>
+        <h2>从源码运行</h2>
+        <p>客户端在 <code>client/</code>，插件在 <code>plugins/</code>。当前以 iOS 为主，macOS 桌面端可用。</p>
+        <pre><code>git clone git@github.com:asdshuaishuai/agent-shell.git
+cd agent-shell/client
+flutter pub get
+flutter run -d macos</code></pre>
+        <p class="muted">iOS：用 Xcode 打开 <code>client/ios/Runner.xcworkspace</code>。插件安装见 <a href="https://github.com/asdshuaishuai/agent-shell/blob/main/plugins/README.md">plugins/README.md</a>。</p>
+      </div>
+      <div class="arch">
+        <div class="arch-row"><span>Agent 宿主</span><small>ZCode / StepCode / MiniMax Code / dsh / Claude / Codex</small></div>
+        <div class="arch-arrow">↓ 原生插件</div>
+        <div class="arch-row accent"><span>Agent Shell Bridge</span><small>127.0.0.1:8790 · /zcode /step /mcode /dsh /claude /codex</small></div>
+        <div class="arch-arrow">↓ WebSocket / stdio</div>
+        <div class="arch-row"><span>Agent Shell 客户端</span><small>macOS / iOS · 统一渲染</small></div>
+      </div>
+    </section>
+
+    <section id="license" class="section license">
+      <div>
+        <p class="eyebrow">LICENSE</p>
+        <h2>AGPL-3.0-only</h2>
+        <p>
+          OSI 认可的开源许可证。允许商业使用，但网络服务与衍生作品必须按 AGPL 开放源码；
+          闭源商业使用需要单独授权。
+        </p>
+        <p class="muted">
+          OSI 的开源定义不允许“禁止商业使用”，因此 AGPL-3.0 是 OSI 认可范围内对商业闭源最不友好的选择。
+          更严格的“禁止商用”许可证不属于 OSI 认可的开源许可证。
+        </p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/asdshuaishuai/agent-shell/blob/main/LICENSE">阅读 LICENSE</a>
+          <a class="button ghost" href="https://github.com/asdshuaishuai/agent-shell/blob/main/NOTICE.md">项目声明</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Agent Shell · Copyright (c) 2026 kelthas</span>
+    <span>
+      <a href="https://github.com/asdshuaishuai/agent-shell">GitHub</a>
+      <a href="https://github.com/asdshuaishuai/agent-shell/releases">Releases</a>
+      <a href="https://github.com/asdshuaishuai/agent-shell/blob/main/NOTICE.md">Notice</a>
+    </span>
+  </footer>
+</body>
+</html>

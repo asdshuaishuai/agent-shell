@@ -6,7 +6,9 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 
 当前支持 **ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex**，以及任意 Web / 远程 ACP 入口。
 
-> 当前许可证为 **PolyForm Noncommercial 1.0.0**：源码可见，允许个人与非商业用途，**不允许商业使用**。商业授权请联系仓库所有者。
+> 当前许可证为 **AGPL-3.0-only**（OSI 认可）：允许商业使用，但网络服务/衍生作品必须按 AGPL 开放源码；闭源商业使用需要单独授权。
+>
+> 在线主页：[asdshuaishuai.github.io/agent-shell](https://asdshuaishuai.github.io/agent-shell/) · 项目声明：[NOTICE.md](NOTICE.md)
 
 ## 截图
 
@@ -59,7 +61,8 @@ agent-shell/
 ├── client/           Flutter 客户端（iOS / macOS，当前以 iOS 为主）
 ├── plugins/          每个 Agent 一个原生插件包 + 共享 hub core
 ├── docs/screenshots/ README 与版本记录使用的截图
-├── LICENSE           PolyForm Noncommercial 1.0.0
+├── LICENSE           AGPL-3.0-only
+├── NOTICE.md         项目定位、商标与许可证声明
 └── README.md
 ```
 
@@ -128,4 +131,9 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 Copyright (c) 2026 kelthas.
 
-Licensed under the **PolyForm Noncommercial License 1.0.0**. You may use, modify and share the software for noncommercial purposes only. Commercial use requires a separate license from the copyright holder. See [LICENSE](LICENSE).
+Licensed under the **GNU Affero General Public License v3.0 only（AGPL-3.0-only）**, an OSI-approved license.
+
+- 商业使用是允许的，但必须遵守 AGPL 的强 copyleft：修改、衍生以及通过网络提供服务的版本都要开放对应源码。
+- 需要闭源商业分发或闭源 SaaS 的，需要单独联系版权所有者取得商业授权。
+- OSI 的开源定义不允许“禁止商业使用”，因此 AGPL-3.0 是 OSI 认可范围内对商业闭源最不友好的选择；更严格的“禁止商用”许可证（PolyForm/BSL/Elastic）不再属于 OSI 认可的开源许可证。
+- 完整条款见 [LICENSE](LICENSE)，项目与商标声明见 [NOTICE.md](NOTICE.md)。
