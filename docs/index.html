@@ -61,11 +61,19 @@
         </article>
         <article class="card">
           <h3>桌面：像 IDE 一样排开</h3>
-          <p>活动栏、任务侧栏、标签页、辅助栏（计划 / 用量 / 子代理）、底部面板（输出 / 文件改动 / 子代理）、状态栏、⌘K 命令面板和菜单栏。宽窄随窗口让位，各栏都能拖拽，并会被记住。</p>
+          <p>活动栏、任务侧栏、标签页、辅助栏（计划 / 用量 / 子代理 / 模型与设置）、底部面板（输出 / 文件改动 / 子代理）、状态栏、⌘K 命令面板和菜单栏。宽窄随窗口让位，各栏都能拖拽，并会被记住。</p>
         </article>
         <article class="card">
           <h3>并排与工作区文件</h3>
           <p>宽 1440 起可以把第二个任务、一处改动或一个文件放到旁边对照着看。工作区的文件在侧栏里只读浏览，按语言高亮开成标签页，任务改过的文件带 A / M / D 标记。</p>
+        </article>
+        <article class="card">
+          <h3>模型与设置，随时可改</h3>
+          <p>每个任务用的是哪个模型、请求发往哪个端点、按什么思考强度和审批方式跑，输入框下方和状态栏里随时看得见。运行中也能换：空闲时改的随下一轮生效，进行中改的立刻到达；选过的按 Agent 记住。面板里列什么由 Agent 自己公布。</p>
+        </article>
+        <article class="card">
+          <h3>计划与子代理</h3>
+          <p>Agent 上报的计划是一张带进度和优先级的清单；子代理由它的工具调用推导出来，状态列点一个就去看它的详情。桌面上在辅助栏，手机上在右上角和上拉面板里。</p>
         </article>
         <article class="card">
           <h3>手机：一拉就出</h3>
@@ -77,7 +85,7 @@
         </article>
         <article class="card">
           <h3>传输安全</h3>
-          <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。文件接口只读、不出工作区、跳过密钥类文件。</p>
+          <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。文件接口只读、不出工作区、跳过密钥类文件；模型端点接口只回地址，从不回密钥。</p>
         </article>
       </div>
     </section>
@@ -92,6 +100,10 @@
         <figure class="wide">
           <img src="screenshots/desk-macos-light.png" alt="macOS 工作台" width="1440" height="900" loading="lazy" decoding="async">
           <figcaption>macOS · 工作台：活动栏、任务与工作区、标签页、计划、输出面板、状态栏</figcaption>
+        </figure>
+        <figure class="wide">
+          <img src="screenshots/desk-settings-light.png" alt="模型与设置：连接、带端点的模型、思考强度与审批方式" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>模型与设置：当前模型和它所在的端点、思考强度、审批方式；输入框下方的芯片和状态栏里也是这个模型</figcaption>
         </figure>
         <figure>
           <img src="screenshots/desk-split-light.png" alt="两个任务并排" width="1600" height="1000" loading="lazy" decoding="async">
@@ -140,7 +152,7 @@
 
       <div class="section-head">
         <h2>手机与 iPad</h2>
-        <p>任务栏、上拉面板、全屏的改动与文件；iPad 横屏用桌面的工作台，竖屏用手机的这一套。</p>
+        <p>任务栏、上拉面板、模型与设置、全屏的改动与文件；iPad 横屏用桌面的工作台，竖屏用手机的这一套。</p>
       </div>
       <div class="gallery phones">
         <figure>
@@ -183,11 +195,19 @@
           <img src="screenshots/tablet-portrait-light.png" alt="iPad 竖屏" width="820" height="1180" loading="lazy" decoding="async">
           <figcaption>iPad 竖屏</figcaption>
         </figure>
+        <figure>
+          <img src="screenshots/phone-settings-light.png" alt="手机上的模型与设置" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>模型与设置 · 底部面板</figcaption>
+        </figure>
       </div>
       <div class="gallery">
         <figure class="wide">
           <img src="screenshots/tablet-landscape-light.png" alt="iPad 横屏：桌面的工作台" width="1180" height="820" loading="lazy" decoding="async">
           <figcaption>iPad 横屏 · 桌面的工作台</figcaption>
+        </figure>
+        <figure class="wide">
+          <img src="screenshots/desk-settings-dialog-light.png" alt="窄窗口里的模型与设置对话框" width="1100" height="760" loading="lazy" decoding="async">
+          <figcaption>窄窗口：模型与设置是一个对话框</figcaption>
         </figure>
       </div>
     </section>

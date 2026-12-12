@@ -9,6 +9,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/mini_app.dart';
 import '../../models/workspace_selection.dart';
 import '../../services/acp_session.dart';
+import '../../services/agent_models.dart';
 import '../../services/agent_workspaces.dart';
 import '../../services/bridge_agents.dart';
 import '../../services/workspace_files.dart';
@@ -33,7 +34,7 @@ const demoWorkbench = bool.fromEnvironment('DEMO_WORKBENCH');
 /// | `DEMO_THEME`         | `dark`, else light                             |
 /// | `DEMO_LOCALE`        | `en`, `zh`, `zh_Hant`; the system's when unset |
 /// | `DEMO_WINDOW`        | `1180x800`, the window on macOS                |
-/// | `DEMO_AUX`           | `plan`, `usage`, `subagents`, `closed`         |
+/// | `DEMO_AUX`           | `plan`, `usage`, `model`, `subagents`, `closed` |
 /// | `DEMO_BOTTOM`        | `output`, `changes`, `subagents`, `closed`     |
 /// | `DEMO_DIFF`          | `true`: a file's change in front               |
 /// | `DEMO_SPLIT`         | `task`: one beside the one in front, `diff`: a change beside it, else none |
@@ -143,10 +144,12 @@ class _DemoWorkbenchState extends State<DemoWorkbench> {
     // every session is the demo's.
     WorkbenchPage.debugLayoutStore = LayoutStore.inMemory();
     WorkbenchPage.debugSessionFactory = (app, target) async =>
-        DemoSession(_sessionOf(target));
+        DemoSession(app.id, _sessionOf(target));
     WorkbenchPage.debugSeed = (workbench) => _seed(workbench, options);
     AgentWorkspaceClient.debugFetch = (target, {agent}) async =>
         _catalog(agent);
+    AgentModelClient.debugFetch = (target, {required agent}) async =>
+        _endpoints(agent);
     WorkspaceFilesClient.debugList = (
       target, {
       required agent,
@@ -170,6 +173,7 @@ class _DemoWorkbenchState extends State<DemoWorkbench> {
     WorkbenchPage.debugSeed = null;
     WorkbenchPage.debugSessionFactory = null;
     AgentWorkspaceClient.debugFetch = null;
+    AgentModelClient.debugFetch = null;
     WorkspaceFilesClient.debugList = null;
     WorkspaceFilesClient.debugRead = null;
     super.dispose();
@@ -297,6 +301,77 @@ AgentWorkspaceIndex _catalog(String? agent) => switch (agent) {
   ),
   _ => const AgentWorkspaceIndex(workspaces: []),
 };
+
+/// The models the demo's StepCode runs on, and where each is served from: the
+/// shape of what a bridge says, with nothing real in it.
+const _demoModels = [
+  AcpSettingOption(value: 'relay/kestrel-5', name: 'kestrel-5'),
+  AcpSettingOption(value: 'relay/kestrel-5-air', name: 'kestrel-5-air'),
+  AcpSettingOption(value: 'local/qwen3-coder', name: 'qwen3-coder'),
+];
+
+AgentModelEndpoints? _endpoints(String? agent) => switch (agent) {
+  'step' => const AgentModelEndpoints([
+    AgentModelProvider(
+      id: 'relay',
+      baseUrl: 'https://api.relay.example/v1',
+      api: 'openai-responses',
+      models: ['kestrel-5', 'kestrel-5-air'],
+    ),
+    AgentModelProvider(
+      id: 'local',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      models: ['qwen3-coder'],
+    ),
+  ]),
+  _ => null,
+};
+
+/// What the demo's StepCode lets a task be set to, as it says it after a turn.
+AcpSettings _demoSettings({
+  String model = 'relay/kestrel-5',
+  String thinking = 'default',
+  String permission = 'default',
+}) => AcpSettings([
+  AcpSetting(
+    id: AcpSettingIds.model,
+    name: 'Model',
+    value: model,
+    options: _demoModels,
+  ),
+  AcpSetting(
+    id: AcpSettingIds.thinking,
+    name: 'Thinking',
+    value: thinking,
+    options: [
+      for (final level in const [
+        'default',
+        'off',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+      ])
+        AcpSettingOption(value: level, name: level),
+    ],
+  ),
+  AcpSetting(
+    id: AcpSettingIds.permission,
+    name: 'Permission',
+    value: permission,
+    options: [
+      for (final mode in const [
+        'default',
+        'acceptEdits',
+        'plan',
+        'bypassPermissions',
+        'dontAsk',
+      ])
+        AcpSettingOption(value: mode, name: mode),
+    ],
+  ),
+]);
 
 String _sessionOf(String? target) {
   final session = Uri.tryParse(target ?? '')?.queryParameters['session'];
@@ -898,10 +973,15 @@ const _sentences = [
 /// A session that answers every prompt with a fixed turn, and talks to no
 /// agent.
 class DemoSession implements AgentSession {
-  DemoSession(this.sessionId);
+  DemoSession(this.agent, this.sessionId);
+
+  /// The agent the task belongs to, as its mini app is named.
+  final String agent;
 
   @override
   String? sessionId;
+
+  AcpSettings? _settings;
 
   final _events = StreamController<AcpEvent>.broadcast();
   var _closed = false;
@@ -971,12 +1051,23 @@ class DemoSession implements AgentSession {
   @override
   Future<void> cancelPermission(String requestId) async {}
 
+  /// What StepCode offers; the demo's other agent says nothing, as one that
+  /// has nothing to choose would not.
   @override
-  AcpSettings? get settings => null;
+  AcpSettings? get settings =>
+      agent == 'step' ? (_settings ??= _demoSettings()) : null;
 
   @override
   Future<void> setSetting(String id, String value) async {
-    throw AcpException(AppStrings.current.t('workbench.settingNotOffered'));
+    final setting = settings?[id];
+    if (setting == null ||
+        !setting.options.any((option) => option.value == value)) {
+      throw AcpException(AppStrings.current.t('workbench.settingNotOffered'));
+    }
+    _settings = _settings!.withSetting(
+      setting.copyWith(value: value, pending: false, changing: false),
+    );
+    _say(_settings!);
   }
 
   @override

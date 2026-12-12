@@ -19,7 +19,7 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 
 - `lib/main.dart` — 入口；`INITIAL_*` 调试入口直接打开工作台里的一个任务
 - `lib/models/` — `MiniApp` 等数据模型（`kind = web | acp`，各自 transport）、`WorkspaceSelection`
-- `lib/services/` — 存储、安全存储、桥接凭证、ACP / Step 会话、工作区目录（`agent_workspaces.dart`）、工作区文件（`workspace_files.dart`）、Tether、图标解析、Live Activity 通道、扫码 payload、传输安全
+- `lib/services/` — 存储、安全存储、桥接凭证、ACP / Step 会话、工作区目录（`agent_workspaces.dart`）、工作区文件（`workspace_files.dart`）、模型端点（`agent_models.dart`，取桥接的 `GET /models`）、按 Agent 记住的设置（`agent_settings_store.dart`）、Tether、图标解析、Live Activity 通道、扫码 payload、传输安全
 - `lib/pages/` — 起始页、连接面板与各添加对话框、Web 页、扫码页、工作区选择
 - `lib/workbench/` — 工作台
   - `workbench_page.dart` / `workbench_controller.dart` / `workbench_actions.dart` — 页面、标签页与并排、对一个任务的统一操作
@@ -27,14 +27,14 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
   - `layout_store.dart` — 桌面布局的持久化（`workbench_layout_v1`）
   - `shell/` — `wide_workbench_shell.dart`（桌面与 iPad 横屏）、`compact_workbench_shell.dart`（手机与 iPad 竖屏）、`task_view.dart`（任务的对话视图和各对话共用的资源：高亮、没发出去的草稿、阅读位置 `TranscriptPlace`）
   - `chrome/` — 活动栏、侧栏、标签条、状态栏、分隔条、命令面板与全部命令（`commands.dart`）、macOS 菜单栏（`menu_bar.dart`）、标签状态
-  - `panes/` — 辅助栏、底部面板和手机面板共用的面板：计划、用量、子代理、输出、文件改动、文件树
-  - `views/` — 对话、消息卡、输入框、文件改动、文件、代码高亮
+  - `panes/` — 辅助栏、底部面板和手机面板共用的面板：计划、用量、子代理、模型与设置、输出、文件改动、文件树
+  - `views/` — 对话、消息卡、输入框、模型与设置（`task_settings_view.dart`）、文件改动、文件、代码高亮
   - `demo/demo_workbench.dart` — `DEMO_WORKBENCH`：固定数据的演示工作台，用来截图与看布局
 - `lib/widgets/` — 工作台之外的通用组件：连接面板、diff 与前后对照、文件树、终端视图、计划浮层、子代理状态列与详情
 - `lib/ui/` — 主题、背景、通用组件、自适应布局与输入、触觉
 - `lib/a2ui/` — 自定义 A2UI catalog（`Diff` / `Terminal` / `FileTree`）
 - `lib/l10n/` — 中 / 英 / 繁三语文案与语言切换
-- `test/` — widget / unit 测试（50 个文件）；`test/support/` 是替身会话和工作台测试的夹具
+- `test/` — widget / unit 测试（56 个文件）；`test/support/` 是替身会话和工作台测试的夹具
 - `tool/` — Dart 辅助脚本（ACP WebSocket 桥、探针、mock ACP server、图标生成）；`tool/demo_shots/` 是截图工具
 - `../plugins/` — 同一仓库里的插件集，每个 agent 一个包（`stepcode/` `zcode/` `mcode/` `dsh/` `claude/` `codex/`），用各自插件格式；`core/` 是共享底层（WS 帧、HTTP、host pool、ACP stdio host、目录结构、工作区文件、hub/link 注册协议）；单端口 8790，按 path 区分 `/step`、`/zcode`、`/mcode`、`/dsh`、`/claude`、`/codex`
 - `ios/` `macos/` `android/` `linux/` — 平台工程；`ios/AgentShellLiveActivity/` 是灵动岛 Widget Extension
@@ -57,13 +57,17 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 - **会话容量**：每个 Agent 的在线会话数取 `/workspaces` 回答的 `maxHosts`（默认 2）。超出时 `TaskRegistry.makeRoomFor` 让最久没碰的空闲任务让出会话：先让不在视线里的，再让视线里的；执行中（`busy`）或等待审批的从不让出；让出后再被点到会自动恢复
 - **视图由控制器驱动**：`shell/` 只读控制器的状态，不自己存业务状态；只挂载看得见的任务的对话视图，各任务的阅读位置（`TranscriptPlace`）按任务保存
 - **工作区文件是只读的**：`WorkspaceFilesStore` 按文件夹缓存目录与文本，经插件的 `GET /files`、`GET /file` 取数；插件的每种拒绝在 `WorkspaceFilesProblem` 里各有一项和一句三语文案。插件端跳过 `.git` 与凭证类文件，客户端不要再做一套自己的过滤
+- **模型的设置**：`AgentSession.settings` 是 Agent 对设置的完整回答（`AcpSettings`），每次整份替换；`setSetting(id, value)` 是唯一的改法，失败抛 `AcpException`，由 `TaskController` 写成对话里的一条提示。固定的 id 是 `model` / `thinking` / `permission` / `mode`，其余用 Agent 自己的选项 id；`AcpSettingIds.wellKnown` 的顺序就是面板的顺序。端点不在会话里：它来自桥接的 `GET /models?agent=`，只经 `AgentModelClient` 取和缓存，回答里永远没有密钥
+- **面板只列 Agent 公布的**：StepCode 的思考强度和审批方式是客户端替它定义的；其余 Agent 给什么列什么（`models`、`modes`、`configOptions`），同一个设置 Agent 讲了两遍（Claude Code 的模式）只列一遍。没有设置的 Agent，输入框芯片、状态栏模型、命令和菜单项都不出现
 - **快捷键**只定义在 `chrome/commands.dart`（`commandKey` 在 Apple 平台是 ⌘、其余是 Ctrl）；菜单栏（`menu_bar.dart`）和命令面板都从同一份命令列表生成，新增命令不要在别处再绑一次键
 
 ## Testing instructions
 
-- 全量：`flutter test`（当前基线 337/337 通过）；单个文件：`flutter test test/workbench_files_test.dart`
+- 全量：`flutter test`（当前基线 401/401 通过）；单个文件：`flutter test test/workbench_files_test.dart`
 - 工作台测试用 `test/support/workbench_harness.dart`：`prepareWorkbenchTest()` / `endWorkbenchTest()` 放进 `setUp` / `tearDown`；`WorkbenchPage.debugSessionFactory` 给每个任务一个 `FakeAgentSession`（`test/support/fake_agent_session.dart`），用它的 `emit` 推事件；`openWorkbench(tester, app: stepApp(), size: …)` 以给定的窗口大小打开
 - 给任务一个工作区用 `WorkbenchPage.debugSeed`（`endWorkbenchTest()` 不会重置它，测试自己要在 `tearDown` 里置回 null）；工作区文件用 `WorkspaceFilesClient.debugList` / `debugRead`；桥接的目录回答用 `AgentWorkspaceClient.debugFetch`
+- 替身的回答要和真实主机一个形状：StepCode 的 `test/support/fake_step_socket.dart` 回 `runtime.supported_models` 时回裸数组、对不带提示词的 `query.start` 回开头消息和结果（可用 `holdAnnouncement` 留给测试自己答）；改了协议上读什么，先用私有桥接对真实主机跑一遍，替身是自己写的话，写错的地方测试也测不出来
+- 截图工具里 `ChoiceChip` 内的中文会画成方框，是测试字体的关系，不是界面的毛病；要中文的公开截图用真机或模拟器的 demo 构建
 - 测试默认平台是 Android：快捷键断言用 Ctrl，不是 ⌘；`Splitter.thicknessOf` 在测试里是触控的 20pt，不是桌面的 6pt
 - `MaterialApp` 会给主题切换做动画：读亮度之前先 `pumpAndSettle()`
 - 主题一变控件会重建：断言用 `find.byType` / `find.text` 之后再取 `tester.element(...)`，不要留着早先的 `Element`
@@ -77,12 +81,13 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 - 联调不要占用别人正在用的 8790：用私有端口和临时状态目录（`AGENT_SHELL_BRIDGE_PORT=8799 AGENT_SHELL_BRIDGE_STATE_DIR=<临时目录>`）
 - 改了 `core/` 或某个适配器后要重新生成随仓库提交的副本：`node ../plugins/scripts/pack.mjs` → `dist/<包>/`，`node ../plugins/scripts/sync_marketplace.mjs` → `marketplace/plugins/`
 - dsh 插件：`node ../plugins/dsh/install.mjs --profile acp`（需要可用的 pnpm；pnpm 不可用时加 `--manual`，只做符号链接 + 写 `dsh.profile.bundles`）
-- 桥接端点：`GET /health`、`GET /workspaces?agent=<id>`、`GET /files?agent=&cwd=&path=`、`GET /file?agent=&cwd=&path=`；会话用 `WS /<agent>?cwd=<绝对路径>&session=<id>` 选择工作区 / 任务；都要带 bridge token
+- 桥接端点：`GET /health`、`GET /workspaces?agent=<id>`、`GET /models?agent=<id>`（只有端点，没有密钥）、`GET /files?agent=&cwd=&path=`、`GET /file?agent=&cwd=&path=`；会话用 `WS /<agent>?cwd=<绝对路径>&session=<id>` 选择工作区 / 任务；都要带 bridge token
 - 远程 ACP 桥（独立 Dart 工具）：`dart run tool/acp_ws_bridge.dart --dsh`（默认绑 `127.0.0.1:8788/acp`；局域网用 `--host 0.0.0.0 --port 8788`）
 - 探针：`dart run tool/acp_ws_probe.dart ws://127.0.0.1:8788/acp`（另有 `tool/acp_probe.dart`、`tool/tether_probe.dart`、`tool/iroh_smoke.dart`）
 - mock ACP：`dart run tool/mock_acp_server.dart`，再用 `flutter run -d macos --dart-define=INITIAL_ACP=ws://127.0.0.1:8787/acp`
 - 插件是纯 Node ESM：StepCode / ZCode / MiniMax Code / Claude Code / Codex 由各自插件的 MCP connector 加载，dsh 由 cordis 插件在 dsh 进程内加载；改完要重新打包并装回各 Agent，再重启对应客户端
 - ZCode 4.2 的 CLI 没有 ACP 入口，zcode 插件仍走 `zcode app-server` 翻译；4.2 挪动了内置 provider 配置，适配器会在 CLI 自己找不到时用 `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` 注入（见 `../plugins/zcode/README.md`）
+- 桥接只给目录里有的工作区起 Agent（`?cwd=` 不在目录里时直接断开，close 1013）；开发时用 `AGENT_SHELL_ALLOW_ANY_CWD=1` 放开。dsh 适配器找 `dsh` 时先看自己进程的 Node 目录旁边，用哪版 Node 起桥接就决定了它用哪个 `dsh`
 - 桥接 spawn 各 agent 时会把自己进程的 Node 目录前置到 `PATH`：agent CLI 多是 `#!/usr/bin/env node` 垫片，GUI 启动的宿主 PATH 里常是旧 Node，dsh 会在旧 Node 上静默退出
 
 ## 平台注意事项

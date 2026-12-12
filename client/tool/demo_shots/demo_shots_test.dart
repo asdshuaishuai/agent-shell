@@ -10,6 +10,7 @@ import 'package:agent_shell_mvp/workbench/recent_tasks.dart';
 import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:agent_shell_mvp/workbench/demo/demo_workbench.dart';
 import 'package:agent_shell_mvp/workbench/panes/files_pane.dart';
+import 'package:agent_shell_mvp/workbench/panes/settings_pane.dart';
 import 'package:agent_shell_mvp/workbench/shell/compact_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/shell/wide_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/views/file_change_view.dart';
@@ -23,8 +24,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Renders the workbench with the fixed data of the demo, to look the layouts
 /// over where no screen can be reached: a phone's panel, its files, its
-/// full-screen diff and its drawer, a tablet held either way, and the start
-/// page. A desk is drawn here too, in the type a test keeps.
+/// full-screen diff and its drawer, the settings of a task on a desk and on a
+/// phone, a tablet held either way, and the start page. A desk is drawn here
+/// too, in the type a test keeps.
 ///
 /// It asserts nothing, and runs only when asked:
 ///
@@ -48,45 +50,50 @@ void main() {
   });
 
   /// Opens the demo in a window of [size] points, [scale] pixels to a point,
-  /// with [padding] left to what the device draws around the app.
+  /// with [padding] left to what the device draws around the app. With
+  /// [withOverlays] the picture takes in what the app draws over the page.
   Future<void> open(
     WidgetTester tester,
     DemoOptions options,
     Size size, {
     double scale = 1,
     FakeViewPadding padding = const FakeViewPadding(),
+    bool withOverlays = false,
   }) async {
     tester.view.physicalSize = size * scale;
     tester.view.devicePixelRatio = scale;
     tester.view.padding = padding;
     tester.view.viewPadding = padding;
     addTearDown(tester.view.reset);
+    final app = MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      themeMode: options.themeMode,
+      locale: options.locale,
+      supportedLocales: const [
+        Locale('en'),
+        Locale('zh'),
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      builder: (context, child) {
+        AppStrings.current = AppStrings.of(context);
+        return child!;
+      },
+      home: withOverlays
+          ? DemoWorkbench(options: options)
+          : RepaintBoundary(
+              key: shotKey,
+              child: DemoWorkbench(options: options),
+            ),
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
-        themeMode: options.themeMode,
-        locale: options.locale,
-        supportedLocales: const [
-          Locale('en'),
-          Locale('zh'),
-          Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
-        ],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        builder: (context, child) {
-          AppStrings.current = AppStrings.of(context);
-          return child!;
-        },
-        home: RepaintBoundary(
-          key: shotKey,
-          child: DemoWorkbench(options: options),
-        ),
-      ),
+      withOverlays ? RepaintBoundary(key: shotKey, child: app) : app,
     );
   }
 
@@ -126,8 +133,9 @@ void main() {
     WidgetTester tester, {
     DemoOptions options = const DemoOptions(),
     Size size = const Size(390, 844),
+    bool withOverlays = false,
   }) async {
-    await open(tester, options, size, scale: 2);
+    await open(tester, options, size, scale: 2, withOverlays: withOverlays);
     await play(tester);
     expect(find.byType(CompactWorkbenchShell), findsOneWidget);
   }
@@ -176,6 +184,36 @@ void main() {
       await shoot(tester, 'desktop-files-1600-light-en', 1);
     },
   );
+
+  testWidgets('a desktop with the settings of the task in front', (
+    tester,
+  ) async {
+    await open(tester, const DemoOptions(aux: 'model'), const Size(1440, 900));
+    await play(tester);
+    expect(find.byType(SettingsPane), findsOneWidget);
+    await shoot(tester, 'desktop-settings-1440-light-en', 1);
+
+    await open(
+      tester,
+      const DemoOptions(aux: 'model', dark: true, locale: Locale('zh')),
+      const Size(1440, 900),
+    );
+    await play(tester);
+    await shoot(tester, 'desktop-settings-1440-dark-zh', 1);
+  });
+
+  testWidgets('a small desk gets the settings as a dialog', (tester) async {
+    await open(
+      tester,
+      const DemoOptions(),
+      const Size(1100, 760),
+      withOverlays: true,
+    );
+    await play(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-model-chip')));
+    await rest(tester, 12);
+    await shoot(tester, 'desktop-settings-1100-light-en', 1);
+  });
 
   testWidgets('a tablet held upright', (tester) async {
     await open(
@@ -247,6 +285,15 @@ void main() {
     await rest(tester);
     expect(find.byType(FileDiffView), findsOneWidget);
     await shoot(tester, 'phone-diff-light-en', 2);
+  });
+
+  testWidgets('a phone with the settings of its task, over the conversation', (
+    tester,
+  ) async {
+    await phone(tester, withOverlays: true);
+    await tester.tap(find.byKey(const ValueKey('composer-model-chip')));
+    await rest(tester, 12);
+    await shoot(tester, 'phone-settings-light-en', 2);
   });
 
   testWidgets('a phone with the files of the workspace, and one of them', (

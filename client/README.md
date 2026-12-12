@@ -27,7 +27,7 @@ flutter run -d macos
   | `DEMO_WINDOW` | `1440x900`，macOS 上的窗口大小 |
   | `DEMO_THEME` | `dark`，不设是亮色 |
   | `DEMO_LOCALE` | `en`、`zh`、`zh_Hant`，不设跟随系统 |
-  | `DEMO_AUX` | `plan`、`usage`、`subagents`、`closed` |
+  | `DEMO_AUX` | `plan`、`usage`、`model`、`subagents`、`closed` |
   | `DEMO_BOTTOM` | `output`、`changes`、`subagents`、`closed` |
   | `DEMO_DIFF` | `true`：一处文件改动在前面 |
   | `DEMO_SPLIT` | `task`：一个任务并排；`diff`：一处改动并排；不设没有 |
@@ -69,18 +69,20 @@ flutter run -d macos
 - **活动栏**（48pt）：最上面是「工作区文件」，下面是各个 Agent；点一个 Agent，侧栏换成它的任务。最底下是回起始页
 - **侧栏**（默认 260pt，200–440）：「新建任务」、这个 Agent 打开的任务、按工作区分组的最近任务、换工作区；也可以换成任务所在工作区的文件树
 - **标签页**（38pt）：每个任务一个，文件改动和文件也能开成标签页。后台任务在等审批时标签上有角标；让出了会话的任务标签变灰
-- **辅助栏**（默认 300pt，240–480，默认打开）：计划 / 用量 / 子代理详情，宽 1180 起才出现；并排时要到 1540
+- **辅助栏**（默认 300pt，240–480，默认打开）：计划 / 用量 / 子代理详情，宽 1180 起才出现；并排时要到 1540。页签旁的按钮打开当前任务的「模型与设置」，它不是第四个页签：四个页签会全变成只有图标
 - **底部面板**（默认 220pt，120–520，默认收起）：输出 / 文件改动 / 子代理
-- **状态栏**（24pt）：连接状态、合计的待审批数（点一下跳到第一个在等的任务）、上下文剩余（点开是用量）、工作区 · 任务、Agent
+- **状态栏**（24pt）：连接状态、合计的待审批数（点一下跳到第一个在等的任务）、上下文剩余（点开是用量）、工作区 · 任务、当前模型（任务有设置且放得下时，点开是模型与设置）、Agent
+- **模型与设置**（`views/task_settings_view.dart`，辅助栏里是 `panes/settings_pane.dart`）：当前任务用的是哪个模型、请求发往哪个端点、它是怎么连上的（Agent、地址、工作区、会话 id），以及这个 Agent 允许改的其它设置。入口都在任务上：输入框下方的芯片（模型 / 思考 / 审批，放得下时逐个出现，键盘弹起时收起）、状态栏里的模型名、辅助栏页签旁的按钮、⌘K 和「任务」菜单里的「模型与设置」。宽窗口在辅助栏展开，窄窗口弹对话框，手机弹底部面板。空闲时改的随下一轮生效并标出来，进行中改的立刻到达；选过的按 Agent 记在 `agent_settings_v1`，新任务连上后沿用，Agent 不再提供的不再问。Agent 没有任何可选项时这些入口都不出现
 - **计划与子代理**：辅助栏的「子代理」面板列出子代理并展开详情；对话右上角的浮动状态列点一个就跳到它的卡片。辅助栏关着、放着别的面板或放不下时，点状态列进底部面板的「子代理」，用量改为弹出面板，计划浮在对话右上角
 - 每条边都能拖，位置存进 `workbench_layout_v1`（`lib/workbench/layout_store.dart`），下次打开还在原处
 - 窗口不够宽时各栏依次让位：并排时辅助栏要到 1540；侧栏放不下就只剩活动栏；侧栏的最大宽度也随窗口收窄。对话区始终保住 480pt（并排时两栏各 480pt）
 
 ### 手机与 iPad 竖屏
 
-- **任务栏**：抽屉（全部任务与工作区）、Agent 头像与标题（点一下换任务）、状态点（连接中是转圈）、停止（只在运行时出现）、「⋯」（新任务 / 用量 / 回起始页）
+- **任务栏**：抽屉（全部任务与工作区）、Agent 头像与标题（点一下换任务）、状态点（连接中是转圈）、停止（只在运行时出现）、「⋯」（新任务 / 用量 / 模型与设置 / 回起始页）
 - **对话**占满屏幕；计划是右上角的浮动胶囊，点开原地展开，点空白处收起；子代理是它下面的圆形状态列（最多 4 个，多出来的收进 `+N`），点一个从右侧拉出它的详情。上拉面板里也有「计划」和「子代理」两个标签
 - **上拉面板**：输入框上方一排标签（文件改动 / 输出 / 子代理 / 计划 / 文件，带数量），拖动或点标签拉起，停在收起 / 半 / 全三档，快速一甩会直接到顶或到底；键盘弹起时收起，键盘走了回到原来的档
+- **模型与设置**：输入框下方是模型、思考强度和审批三个芯片（放不下或键盘弹起时收起），点哪个都从底部拉出同一个面板，列出连接、带端点的模型和这个 Agent 的其它设置；「⋯」菜单里也有同一项
 - **全屏的改动与文件**：点一处改动或一个文件，它盖住对话但留着输入框，右上角关闭回到面板；改动的标题栏能切统一 diff / 前后对照
 - iPad 横屏（宽 ≥ 700 且横着）就是上面的桌面工作台
 
@@ -128,7 +130,7 @@ flutter run -d macos
 | ⌘\ | 辅助栏 | 显示或隐藏（桌面，放得下时） |
 | ⌥⌘ \ | 并排 | 显示或收起（宽 1440 起） |
 
-macOS 的菜单栏（`chrome/menu_bar.dart`，`PlatformMenuBar`）：应用菜单（关于、隐藏、退出）、文件（新任务、关闭、回起始页）、编辑（撤销 / 重做 / 剪切 / 拷贝 / 粘贴 / 全选）、显示（命令面板、侧栏与并排的开关、文件、辅助栏和底部面板的各个面板）、任务（停止、重试、更新 token、切换标签页）、前往（每个标签页）、窗口。
+macOS 的菜单栏（`chrome/menu_bar.dart`，`PlatformMenuBar`）：应用菜单（关于、隐藏、退出）、文件（新任务、关闭、回起始页）、编辑（撤销 / 重做 / 剪切 / 拷贝 / 粘贴 / 全选）、显示（命令面板、侧栏与并排的开关、文件、辅助栏和底部面板的各个面板）、任务（停止、模型与设置、重试、更新 token、切换标签页）、前往（每个标签页）、窗口。
 
 ### 起始页
 
@@ -223,7 +225,8 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 ## 已验证
 
 - `flutter analyze`：0 error / 0 warning（info 只剩 `package:flutter/material.dart` 的弃用提示，和 `tool/` 里的 `avoid_print`）
-- `flutter test`：337/337 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
+- `flutter test`：401/401 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
+- 模型与设置（真实主机）：客户端自己的 `StepSession` / `TaskController` 连真实的 StepCode（私有桥接 8799 + 测试模型）——连上就知道当前模型、列出 7 个可选模型；空闲时选的随下一次 `query.start` 发出并被开头的 `init` 证实；回合进行中改思考强度、审批方式和模型都被接受并显示；换一个任务后沿用上次的选择；选了主机没有的模型时对话里给出提示。MiniMax Code、DeepSeek Harness、Claude Code、Codex 各连真实的本机进程（不发提示词），读它们实际公布的选项并逐项重选当前值；ZCode 经私有桥接，它的适配器不公布任何选项。实测改正的偏差见根目录 README 的「已验证」
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
 - `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`（显示名 Agent Shell）
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功
@@ -260,6 +263,7 @@ iOS 链接 `iroh_flutter` 时需要在 Podfile 的 `iroh_flutter` target 补 `-l
 
 - **本机直连**：macOS 上 `mcode` / `dsh` / `claude` / `codex` 的 loopback 目标优先用本地 stdio 启动（`mcode acp`、`dsh --profile acp`、npx ACP 适配器），不经过 8790；启动失败自动回退本机桥接。LAN 和公网才走桥接 + token/TLS。
 - 桥接 token 默认强制（含 loopback）。客户端把 token 存在系统安全存储（iOS Keychain；macOS 为应用支持目录下的 `0600` 文件，测试用内存实现），按「主机:端口」区分，以 `Authorization: Bearer` 发送：桌面端连接本机 loopback 桥接时自动读取 `~/.agent-shell/bridge-token`，手机端在添加对话框的 Token 栏粘贴一次。旧版本存进 URL 的 `?token=` 会在加载时迁入安全存储并从 URL 删除；桥接拒绝 token 时，会话页给出「更新 token」入口。
+- `GET /models?agent=` 和其它 HTTP 接口一样要 bridge token；桥接只回服务商、端点地址、接口类型和模型 id，`models.json` 里的 `apiKey` / `headers` 从不进回答；客户端只拿它来显示，不拿它发请求
 - ACP 单条消息上限 16 MiB（`acp_dart` 的 `maxMessageBytes`）；Step 帧超过 16 MiB 时会话报错结束，而不是静默丢弃。
 - ACP stderr 诊断和图标下载日志会脱敏 `token/key/secret/code/password` 及 URL userinfo。
 - WebView 在 release 关闭 Inspector，Cookies 不再跨小应用共享；非 http(s) 外链只允许 `mailto/tel/sms` 且需确认，其他 scheme 直接拦截。
@@ -394,6 +398,12 @@ StepCode 的 `step --sdk-stdio` 使用 `step-agent-sdk` v1：4 字节大端长�
 
 客户端映射：
 
+- `initialize` → 之后紧接着两个问题：`runtime.supported_models`（回答是裸数组 `[{id, provider, model, displayName}]`，不是包在对象里的）和一个不带提示词的 `query.start`
+- `query.start`（不带提示词）只让主机回一条开头消息和一条 `num_turns: 0` 的结果，不调用模型：客户端用它在一连上时知道当前模型，结果那条不会被当成一轮结束；真正的提示词会等它回来再发，因为主机一次只服务一个 query
+- `query.start` 的 `options`：`permissionMode`、`hasPermissionCallback`、`model`、`maxThinkingTokens`；开头消息里的 `model` / `permissionMode` 是这一轮实际生效的
+- `query.set_model` / `query.set_max_thinking_tokens` / `query.set_permission_mode` 只在有回合进行中时有效，帧上要带 `sessionId`（回合的 queryId 或 sessionId 都认）；没有回合时回 `SESSION_NOT_FOUND`，所以空闲时改的先记下，随下一次 `query.start` 发出；回合刚结束那一下撞上的也这样处理
+- 思考强度按 token 数换算：关闭 0、最低 1999、低 7999、中 19999、高 49999、超高 50000，主机的回答带换算后的 `level`；审批方式是 `default` / `acceptEdits` / `plan` / `bypassPermissions` / `dontAsk`
+- 主机的拒绝：没有的模型是 `MODEL_UNAVAILABLE`（回合中）或 `CONFIG_INVALID`（开头的 `options`），不认识的审批方式是 `CONFIG_INVALID`，另一轮还在跑是 `SESSION_BUSY`
 - `initialize` → `query.start` / `query.interrupt`
 - `query.message` 里 `system init`、`assistant`（text / tool_use）、`user`（tool_result）、`result` 映射到现有聊天时间线
 - `permission.request` 映射为原生权限卡；`sdk_tool.invoke` / `hook.invoke` 未启用
