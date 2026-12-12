@@ -91,6 +91,7 @@ flutter run -d macos
 - **会话容量**：每个 Agent 的在线会话数取 `/workspaces` 回答的 `maxHosts`（默认 2）。再开一个之前，`makeRoomFor` 让同一个 Agent 最久没碰的空闲任务让出会话：先让不在视线里的，再让视线里的；执行中、连接中或等待审批的从不让出。谁都不能让出时，桥接拒绝新任务，那个任务显示原因和「重试」
 - 让出会话的任务保留对话记录，标签变灰；再被点到就恢复
 - 关掉一个还在跑或等审批的任务会先确认；都关掉后工作台显示空状态
+- **没人回答的审批不会一直挂着**：StepCode 的主机等 60 秒就按拒绝继续，并说一声；客户端把那一轮里还没回答的请求结束掉，卡片改成「没有等到回答，… 没有执行」。一轮结束、断开或出错时仍在等的请求一样结束——否则卡片上的按钮永远可点，任务也永远算作「在等你」而不能让出会话
 - 等审批的请求在所有任务之间合计，给灵动岛 / Live Activity 用；带着运行中的任务回起始页会先确认
 - 回起始页时，前面留着的任务就是起始页的「最近任务」
 
@@ -222,10 +223,11 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 ## 已验证
 
 - `flutter analyze`：0 error / 0 warning（info 只剩 `package:flutter/material.dart` 的弃用提示，和 `tool/` 里的 `avoid_print`）
-- `flutter test`：330/330 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
+- `flutter test`：337/337 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
 - `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`（显示名 Agent Shell）
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功
+- 真实链路的审批（私有桥接 + 测试模型）：客户端自己的 `StepSession` / `TaskController` 连真实的 StepCode 主机，卡片给出「允许 / 拒绝」，回答后 `hello.md` 写入、回复带 `REALCHAIN_DONE`；不回答时 60 秒后主机放弃，请求自行结束，任务恢复为可让出
 - `flutter build ios --debug --no-codesign`：✓ Built 真机 `Runner.app`（仅编译验证；物理机已断开，未安装）
 - 工作台截图：macOS 上用 demo 构建实拍了亮 / 暗、并排、文件标签页、并排看文件、改动、用量和命令面板；手机与 iPad 的各个场景由截图工具画出。每一张都逐张过目，收在 `../docs/screenshots/`
 - 本机 ACP 直连：macOS 上用不可达的 `ws://127.0.0.1:9999/mcode` 作为目标，App 仍直接拉起 `mcode acp`，`initialize` + `session/new` 成功并显示「已连接」，证明 loopback 不再经过桥接；本地 CLI 失败时会自动回退本机桥接

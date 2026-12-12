@@ -235,6 +235,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a request nobody answered in time stops marking its task', (
+      tester,
+    ) async {
+      await openWorkbench(tester, app: stepApp(), size: const Size(1440, 900));
+      await settle(tester);
+      sessions.first.emit(permission);
+      await settle(tester);
+      final line = AppStrings.current.t('workbench.waitingHint');
+      expect(find.text(line), findsOneWidget);
+
+      // The agent gives the request up: its turn ends without an answer.
+      sessions.first.emit(const AcpPermissionClosed('perm-1'));
+      await settle(tester);
+
+      expect(find.text(line), findsNothing);
+      // What is left of the request says so, and offers nothing to press.
+      expect(
+        find.text(
+          AppStrings.current.t(
+            'acp.permissionClosed',
+            args: {'tool': 'Run the deployment'},
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Allow once'), findsNothing);
+      expect(find.text('Reject'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('closing a task that still runs is asked about', (
       tester,
     ) async {

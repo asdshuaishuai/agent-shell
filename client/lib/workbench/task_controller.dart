@@ -540,6 +540,7 @@ class TaskController extends ChangeNotifier {
     final request = item.permission;
     if (request == null ||
         item.resolvedOption != null ||
+        item.permissionClosed ||
         item.resolvingPermission) {
       return;
     }
@@ -556,11 +557,37 @@ class TaskController extends ChangeNotifier {
     }
   }
 
+  /// Ends the requests that still wait for the user: the one called [id], or
+  /// every one once the turn is over or the session is gone.
+  ///
+  /// The agent let them go, so there is nothing left to answer. Kept as
+  /// waiting, a request would offer its buttons for good and hold the task as
+  /// one that cannot be set aside.
+  void _closePermissions({String? id}) {
+    for (final item in _items) {
+      final request = item.permission;
+      if (request == null ||
+          item.resolvedOption != null ||
+          item.permissionClosed ||
+          !_pendingApprovalIds.contains(request.id) ||
+          (id != null && request.id != id)) {
+        continue;
+      }
+      item.permissionClosed = true;
+    }
+    if (id == null) {
+      _pendingApprovalIds.clear();
+    } else {
+      _pendingApprovalIds.remove(id);
+    }
+  }
+
   /// Declines a request in [item] on the user's behalf.
   Future<void> cancelPermission(ChatItem item) async {
     final request = item.permission;
     if (request == null ||
         item.resolvedOption != null ||
+        item.permissionClosed ||
         item.resolvingPermission) {
       return;
     }
@@ -618,15 +645,15 @@ class TaskController extends ChangeNotifier {
       unawaited(_subscription?.cancel());
       _subscription = null;
       unawaited(session?.dispose());
-      _approvalsChanged();
       _changed(() {
         _busy = false;
         _streaming = false;
-        _pendingApprovalIds.clear();
+        _closePermissions();
         _items.add(
           ChatItem.system(AppStrings.current.t('acp.disconnectedSystem')),
         );
       });
+      _approvalsChanged();
     } else if (event is AcpUserText) {
       _changed(() {
         _items.add(ChatItem.user(event.text));
@@ -715,6 +742,9 @@ class TaskController extends ChangeNotifier {
         _items.add(ChatItem.resource(event));
         _streaming = false;
       });
+    } else if (event is AcpPermissionClosed) {
+      _changed(() => _closePermissions(id: event.id));
+      _approvalsChanged();
     } else if (event is AcpNotice) {
       _changed(() => _items.add(ChatItem.notice(event.message)));
     } else if (event is AcpUsage) {
@@ -732,17 +762,18 @@ class TaskController extends ChangeNotifier {
       return;
     } else if (event is AcpTurnEnd) {
       _changed(() {
+        _closePermissions();
         _busy = false;
         _streaming = false;
       });
     } else if (event is AcpFailure) {
-      _pendingApprovalIds.clear();
-      _approvalsChanged();
       _changed(() {
+        _closePermissions();
         _items.add(ChatItem.error(event.message));
         _busy = false;
         _streaming = false;
       });
+      _approvalsChanged();
     }
     _trimTranscript();
     notifyListeners();

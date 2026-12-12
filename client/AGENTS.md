@@ -61,7 +61,7 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 
 ## Testing instructions
 
-- 全量：`flutter test`（当前基线 330/330 通过）；单个文件：`flutter test test/workbench_files_test.dart`
+- 全量：`flutter test`（当前基线 337/337 通过）；单个文件：`flutter test test/workbench_files_test.dart`
 - 工作台测试用 `test/support/workbench_harness.dart`：`prepareWorkbenchTest()` / `endWorkbenchTest()` 放进 `setUp` / `tearDown`；`WorkbenchPage.debugSessionFactory` 给每个任务一个 `FakeAgentSession`（`test/support/fake_agent_session.dart`），用它的 `emit` 推事件；`openWorkbench(tester, app: stepApp(), size: …)` 以给定的窗口大小打开
 - 给任务一个工作区用 `WorkbenchPage.debugSeed`（`endWorkbenchTest()` 不会重置它，测试自己要在 `tearDown` 里置回 null）；工作区文件用 `WorkspaceFilesClient.debugList` / `debugRead`；桥接的目录回答用 `AgentWorkspaceClient.debugFetch`
 - 测试默认平台是 Android：快捷键断言用 Ctrl，不是 ⌘；`Splitter.thicknessOf` 在测试里是触控的 20pt，不是桌面的 6pt

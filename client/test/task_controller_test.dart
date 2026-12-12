@@ -177,6 +177,69 @@ void main() {
     expect(task.pendingApprovals, isEmpty);
   });
 
+  test('a request the agent gave up on is over, and holds nothing', () async {
+    await task.connect();
+    await task.send('run it');
+    session.emit(_bashRequest);
+    await delivered();
+    expect(task.canSuspend, isFalse);
+
+    // Nobody answered in time, and the agent says it went on without the tool.
+    session.emit(
+      const AcpTextChunk('permission request timed out or was denied'),
+    );
+    session.emit(const AcpPermissionClosed('p1'));
+    await delivered();
+
+    final asked = body()
+        .where((item) => item.kind == ChatItemKind.permission)
+        .single;
+    expect(asked.permissionClosed, isTrue);
+    expect(asked.resolvedOption, isNull, reason: 'nobody chose anything');
+    expect(task.pendingApprovals, isEmpty);
+
+    // The turn still runs; once it is over the task can be set aside.
+    expect(task.canSuspend, isFalse);
+    session.emit(const AcpTurnEnd());
+    await delivered();
+    expect(task.canSuspend, isTrue);
+
+    // An answer now would reach a request that is over: it is not sent.
+    await task.respondPermission(asked, _bashRequest.options.single);
+    expect(asked.resolvedOption, isNull);
+  });
+
+  test('the end of a turn ends what still waited for the user', () async {
+    await task.connect();
+    await task.send('run it');
+    session.emit(_bashRequest);
+    // Stopped while the request was up, or the agent went on without waiting.
+    session.emit(const AcpTurnEnd());
+    await delivered();
+
+    expect(task.busy, isFalse);
+    expect(task.pendingApprovals, isEmpty);
+    final asked = body().last;
+    expect(asked.kind, ChatItemKind.permission);
+    expect(asked.permissionClosed, isTrue);
+  });
+
+  test('a request still waiting when the session goes is over too', () async {
+    await task.connect();
+    session.emit(_bashRequest);
+    session.emit(const AcpDisconnected());
+    await delivered();
+
+    expect(task.pendingApprovals, isEmpty);
+    expect(
+      body()
+          .where((item) => item.kind == ChatItemKind.permission)
+          .single
+          .permissionClosed,
+      isTrue,
+    );
+  });
+
   test('a failure ends the turn and drops what waited for the user', () async {
     await task.connect();
     await task.send('run it');

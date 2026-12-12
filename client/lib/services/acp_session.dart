@@ -202,6 +202,13 @@ class AcpTurnEnd extends AcpEvent {
   const AcpTurnEnd();
 }
 
+/// The agent let its request [id] go before the user answered: nobody came in
+/// time, or the turn is over. Nothing is left to answer.
+class AcpPermissionClosed extends AcpEvent {
+  const AcpPermissionClosed(this.id);
+  final String id;
+}
+
 class AcpFailure extends AcpEvent {
   const AcpFailure(this.message);
   final String message;

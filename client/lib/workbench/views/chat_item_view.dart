@@ -685,6 +685,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     final request = item.permission;
     if (request == null) return const SizedBox.shrink();
     final resolved = item.resolvedOption;
+    final closed = item.permissionClosed;
     final dark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -726,7 +727,9 @@ class _ChatItemViewState extends State<ChatItemView> {
                       const SizedBox(height: 3),
                       Text(
                         AppStrings.current.t(
-                          'acp.waitingApproval',
+                          closed
+                              ? 'acp.permissionClosed'
+                              : 'acp.waitingApproval',
                           args: {'tool': request.toolName},
                         ),
                         style: theme.textTheme.titleSmall,
@@ -736,84 +739,86 @@ class _ChatItemViewState extends State<ChatItemView> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            if (resolved != null)
-              Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    size: 16,
-                    color: AppColors.teal,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      AppStrings.current.t(
-                        'acp.selected',
-                        args: {'option': resolved},
+            if (!closed) ...[
+              const SizedBox(height: 12),
+              if (resolved != null)
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 16,
+                      color: AppColors.teal,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        AppStrings.current.t(
+                          'acp.selected',
+                          args: {'option': resolved},
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
-              )
-            else
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: Size(0, isTouchLayout(context) ? 44 : 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ],
+                )
+              else
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: Size(0, isTouchLayout(context) ? 44 : 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      onPressed: item.resolvingPermission
+                          ? null
+                          : () => widget.controller.cancelPermission(item),
+                      child: Text(AppStrings.current.t('common.cancel')),
                     ),
-                    onPressed: item.resolvingPermission
-                        ? null
-                        : () => widget.controller.cancelPermission(item),
-                    child: Text(AppStrings.current.t('common.cancel')),
-                  ),
-                  for (final option in request.options)
-                    option.kind.contains('allow')
-                        ? FilledButton(
-                            style: FilledButton.styleFrom(
-                              minimumSize: Size(
-                                0,
-                                isTouchLayout(context) ? 44 : 34,
+                    for (final option in request.options)
+                      option.kind.contains('allow')
+                          ? FilledButton(
+                              style: FilledButton.styleFrom(
+                                minimumSize: Size(
+                                  0,
+                                  isTouchLayout(context) ? 44 : 34,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
                               ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                              onPressed: item.resolvingPermission
+                                  ? null
+                                  : () => widget.controller.respondPermission(
+                                      item,
+                                      option,
+                                    ),
+                              child: Text(option.name),
+                            )
+                          : OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: Size(
+                                  0,
+                                  isTouchLayout(context) ? 44 : 34,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
                               ),
+                              onPressed: item.resolvingPermission
+                                  ? null
+                                  : () => widget.controller.respondPermission(
+                                      item,
+                                      option,
+                                    ),
+                              child: Text(option.name),
                             ),
-                            onPressed: item.resolvingPermission
-                                ? null
-                                : () => widget.controller.respondPermission(
-                                    item,
-                                    option,
-                                  ),
-                            child: Text(option.name),
-                          )
-                        : OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: Size(
-                                0,
-                                isTouchLayout(context) ? 44 : 34,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                            ),
-                            onPressed: item.resolvingPermission
-                                ? null
-                                : () => widget.controller.respondPermission(
-                                    item,
-                                    option,
-                                  ),
-                            child: Text(option.name),
-                          ),
-                ],
-              ),
+                  ],
+                ),
+            ],
           ],
         ),
       ),

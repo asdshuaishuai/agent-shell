@@ -64,6 +64,9 @@ class ChatItem {
   String? resolvedOption;
   bool resolvingPermission = false;
 
+  /// The agent ended [permission] before the user answered it.
+  bool permissionClosed = false;
+
   factory ChatItem.user(String text) =>
       ChatItem(kind: ChatItemKind.user, text: text);
 

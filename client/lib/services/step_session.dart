@@ -39,6 +39,9 @@ class StepSession implements AgentSession {
 
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
   final Map<String, String> _toolTitles = {};
+
+  /// Requests put to the user, oldest first, that the user has not answered.
+  final List<String> _openPermissions = [];
   StreamSubscription<dynamic>? _subscription;
 
   /// Opens the socket for [connect]; a test supplies its own other end.
@@ -309,13 +312,23 @@ class StepSession implements AgentSession {
       final payload = _record(frame['payload']);
       final toolName = payload['toolName']?.toString() ?? 'Tool';
       final frameId = id;
+      _openPermissions.add(frameId);
       _events.add(
         AcpPermissionRequest(
           id: frameId,
           toolName: toolName,
-          options: const [
-            AcpPermissionOption(id: 'allow', name: 'Allow', kind: 'allow_once'),
-            AcpPermissionOption(id: 'deny', name: 'Deny', kind: 'reject_once'),
+          // StepCode's host only asks; the two answers are this client's.
+          options: [
+            AcpPermissionOption(
+              id: 'allow',
+              name: AppStrings.current.t('acp.allow'),
+              kind: 'allow_once',
+            ),
+            AcpPermissionOption(
+              id: 'deny',
+              name: AppStrings.current.t('acp.deny'),
+              kind: 'reject_once',
+            ),
           ],
         ),
       );
@@ -431,6 +444,7 @@ class StepSession implements AgentSession {
     }
     if (type == 'result') {
       _queryId = null;
+      _openPermissions.clear();
       if (!_turnHadContent) {
         _events.add(AcpNotice(AppStrings.current.t('acp.emptyReply')));
       }
@@ -447,6 +461,11 @@ class StepSession implements AgentSession {
       _events.add(
         AcpTextChunk(message['message']?.toString() ?? 'Permission denied'),
       );
+      // The host gives a request up after a minute. It says so here, without
+      // naming the request: the one still open that nobody answered is it.
+      if (_openPermissions.isNotEmpty) {
+        _events.add(AcpPermissionClosed(_openPermissions.removeAt(0)));
+      }
     }
   }
 
@@ -490,7 +509,10 @@ class StepSession implements AgentSession {
     _turnHadContent = false;
     final response = await _sendRequest('query.start', {
       'prompt': text,
-      'options': {'permissionMode': 'default'},
+      // The host asks before a tool that changes anything, but only of a
+      // client that says it will answer. Told nothing, it blocks the tool
+      // with "no interactive permission callback is available".
+      'options': {'permissionMode': 'default', 'hasPermissionCallback': true},
     }, sessionId: _sessionId);
     if (response['error'] != null) {
       throw AcpException(_errorMessage(response));
@@ -518,6 +540,7 @@ class StepSession implements AgentSession {
 
   @override
   Future<void> respondPermission(String requestId, String optionId) async {
+    _openPermissions.remove(requestId);
     _respond(
       requestId,
       payload: {
@@ -529,6 +552,7 @@ class StepSession implements AgentSession {
 
   @override
   Future<void> cancelPermission(String requestId) async {
+    _openPermissions.remove(requestId);
     _respond(
       requestId,
       payload: {'behavior': 'deny', 'message': 'Cancelled by the user'},

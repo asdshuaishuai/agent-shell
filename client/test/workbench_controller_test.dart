@@ -182,6 +182,30 @@ void main() {
     );
   });
 
+  group('what waits for the user', () {
+    test('a request the agent gave up on stops counting', () async {
+      final one = await open(step);
+      sessions[0].emit(
+        AcpPermissionRequest(
+          id: 'p1',
+          toolName: 'Bash',
+          options: const [
+            AcpPermissionOption(id: 'allow', name: 'Allow', kind: 'allow_once'),
+          ],
+        ),
+      );
+      await delivered();
+      expect(workbench.waiting, 1);
+      expect(workbench.firstWaiting, same(one));
+
+      sessions[0].emit(const AcpPermissionClosed('p1'));
+      await delivered();
+      expect(workbench.waiting, 0);
+      expect(workbench.firstWaiting, isNull);
+      expect(workbench.restlessTasks, 0);
+    });
+  });
+
   group('diff tabs', () {
     test(
       'a file of the workspace is a tab too: after its task, one per file',
