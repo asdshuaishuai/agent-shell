@@ -30,9 +30,18 @@ class FakeStepSocket implements WebSocket {
   }
 
   /// Reports [notices] first and then answers `initialize`, which is what the
-  /// SDK host does when one of its MCP servers could not start.
-  void answerInitialize({List<String> notices = const [missingServer]}) {
+  /// SDK host does when one of its MCP servers could not start. It then
+  /// answers the question of which models there are with [models], which is
+  /// none unless a test says otherwise; null leaves the question open.
+  void answerInitialize({
+    List<String> notices = const [missingServer],
+    List<Map<String, dynamic>>? models = const [],
+  }) {
     onSend = (frame) {
+      if (frame['method'] == 'runtime.supported_models' && models != null) {
+        respond(frame['id'] as String, {'models': models});
+        return;
+      }
       if (frame['method'] != 'initialize') return;
       for (final notice in notices) {
         receive({
@@ -44,18 +53,48 @@ class FakeStepSocket implements WebSocket {
           'payload': {'message': notice, 'type': 'warning'},
         });
       }
-      receive({
-        'protocol': 'step-agent-sdk',
-        'version': 1,
-        'kind': 'response',
-        'id': 'res_${frame['id']}',
-        'replyTo': frame['id'],
-        'payload': {
-          'protocolVersion': 1,
-          'agent': {'name': 'StepCode', 'version': '0.1.8'},
-        },
+      respond(frame['id'] as String, {
+        'protocolVersion': 1,
+        'agent': {'name': 'StepCode', 'version': '0.1.8'},
       });
     };
+  }
+
+  /// Answers the request [replyTo] with [payload].
+  void respond(String replyTo, Map<String, dynamic> payload) {
+    receive({
+      'protocol': 'step-agent-sdk',
+      'version': 1,
+      'kind': 'response',
+      'id': 'res_$replyTo',
+      'replyTo': replyTo,
+      'payload': payload,
+    });
+  }
+
+  /// Answers the request [replyTo] with the host's refusal.
+  void refuse(String replyTo, String code, String message) {
+    receive({
+      'protocol': 'step-agent-sdk',
+      'version': 1,
+      'kind': 'response',
+      'id': 'res_$replyTo',
+      'replyTo': replyTo,
+      'error': {'code': code, 'message': message},
+    });
+  }
+
+  /// Says [message] as part of the turn [query], as the host does.
+  void message(String query, Map<String, dynamic> message) {
+    receive({
+      'protocol': 'step-agent-sdk',
+      'version': 1,
+      'kind': 'event',
+      'id': 'evt_${_events += 1}',
+      'queryId': query,
+      'method': 'query.message',
+      'payload': {'message': message},
+    });
   }
 
   @override

@@ -9,6 +9,7 @@ import '../models/subagent.dart';
 import '../models/workspace_selection.dart';
 import '../pages/add_dialogs.dart' show showBridgeTokenDialog;
 import '../pages/workspace_picker_sheet.dart' show showWorkspacePicker;
+import '../services/agent_settings_store.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import '../services/bridge_credentials.dart';
@@ -45,6 +46,7 @@ class WorkbenchPage extends StatefulWidget {
     this.initialPrompt,
     this.initialSelection,
     this.recentStore,
+    this.settingsStore,
   });
 
   final MiniApp app;
@@ -62,6 +64,11 @@ class WorkbenchPage extends StatefulWidget {
   /// Where the tasks in front are put down as recent. The start page, which
   /// lists them, gives the one it reads; without one the page keeps its own.
   final RecentTasksStore? recentStore;
+
+  /// What the user chose for each agent before, so a new task starts with
+  /// the model and settings of the agent's last one. The start page gives the
+  /// one it reads; without one the tasks only remember for this run.
+  final AgentSettingsStore? settingsStore;
 
   /// Replaces the real agents while the page is under test, or shows the
   /// fixed data of the demo. Null in normal use.
@@ -185,7 +192,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       ],
       layoutStore: store,
       recentStore: widget.recentStore,
-      registry: TaskRegistry(sessionFactory: WorkbenchPage.debugSessionFactory),
+      registry: TaskRegistry(
+        sessionFactory: WorkbenchPage.debugSessionFactory,
+        settingsStore: widget.settingsStore,
+      ),
     );
     _workbench = workbench;
     workbench.addListener(_onWorkbenchChanged);

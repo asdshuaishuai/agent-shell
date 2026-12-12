@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import '../models/workspace_selection.dart';
+import '../services/agent_settings_store.dart';
 import '../services/bridge_agents.dart';
 import '../services/live_activity_service.dart';
 import 'task_controller.dart';
@@ -77,13 +78,20 @@ typedef TaskSummary = ({
 /// system shows outside the app, so one task clearing its own never hides
 /// another's.
 class TaskRegistry extends ChangeNotifier {
-  TaskRegistry({this.sessionFactory, this.defaultMaxHosts = 2});
+  TaskRegistry({
+    this.sessionFactory,
+    this.defaultMaxHosts = 2,
+    AgentSettingsStore? settingsStore,
+  }) : settingsStore = settingsStore ?? AgentSettingsStore.inMemory();
 
   /// Opens real sessions while null, see `WorkbenchPage.debugSessionFactory`.
   final AgentSessionFactory? sessionFactory;
 
   /// Sessions an agent keeps alive when its bridge has not said.
   final int defaultMaxHosts;
+
+  /// What the user chose for each agent before; every task starts there.
+  final AgentSettingsStore settingsStore;
 
   /// A StepCode start is called slow after this long, see [TaskController].
   final Duration slowStartAfter = TaskController.slowStartDefault;
@@ -163,6 +171,7 @@ class TaskRegistry extends ChangeNotifier {
         app: app,
         sessionFactory: sessionFactory,
         slowStartAfter: slowStartAfter,
+        settingsStore: settingsStore,
       ),
     );
     _listen(entry);

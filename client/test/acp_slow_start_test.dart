@@ -138,7 +138,15 @@ void main() {
     // The notice scrolls the timeline, which waits a moment before it does.
     await tester.pump(const Duration(seconds: 1));
 
-    expect(socket.sent.single['method'], 'initialize');
+    // It connected once, and sent nothing to the agent.
+    expect(
+      socket.sent.where((frame) => frame['method'] == 'initialize'),
+      hasLength(1),
+    );
+    expect(
+      socket.sent.where((frame) => frame['method'] == 'query.start'),
+      isEmpty,
+    );
     expect(find.text(AppStrings.current.t('acp.starting')), findsNothing);
     expect(find.text(FakeStepSocket.missingServer), findsOneWidget);
     // A conversation that holds nothing else is still a conversation.

@@ -11,6 +11,7 @@ import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import '../models/workspace_selection.dart';
 import '../services/acp_session.dart';
+import '../services/agent_settings_store.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import '../services/bridge_credentials.dart';
@@ -40,12 +41,16 @@ class TaskController extends ChangeNotifier {
     required this.app,
     this.sessionFactory,
     this.slowStartAfter = slowStartDefault,
-  });
+    AgentSettingsStore? settingsStore,
+  }) : settingsStore = settingsStore ?? AgentSettingsStore.inMemory();
 
   final MiniApp app;
 
   /// Opens real sessions while null, see `WorkbenchPage.debugSessionFactory`.
   final AgentSessionFactory? sessionFactory;
+
+  /// What the user chose for this agent before, so the task starts there.
+  final AgentSettingsStore settingsStore;
 
   /// A StepCode start is called slow once it has outlasted this. StepCode
   /// connects every MCP server in its config before it answers `initialize`,
@@ -100,6 +105,11 @@ class TaskController extends ChangeNotifier {
   List<AcpPlanEntry> _workspacePlanCache = const [];
   List<WorkspaceOperation> _operationsCache = const [];
   AcpUsage? _usage;
+  AcpSettings? _settings;
+
+  /// The choices remembered for this agent that were already asked of the
+  /// session, or found not to be on offer.
+  final Set<String> _replayed = {};
   int _turnInput = 0;
   int _turnOutput = 0;
   int _turnTotal = 0;
@@ -175,6 +185,15 @@ class TaskController extends ChangeNotifier {
   int get focusRevision => _focusRevision;
 
   AcpUsage? get usage => _usage;
+
+  /// What the agent lets the user choose for this session, as it last said.
+  /// Null until the agent has said anything; it stays after the session is
+  /// gone, as the conversation does.
+  AcpSettings? get settings => _settings;
+
+  /// The model in effect, as the agent writes it; null while the agent has
+  /// not said, or has no choice to make.
+  String? get model => _settings?[AcpSettingIds.model]?.value;
   int get turnInput => _turnInput;
   int get turnOutput => _turnOutput;
   int get turnTotal => _turnTotal;
@@ -324,6 +343,8 @@ class TaskController extends ChangeNotifier {
       }
       final sessionId = session.sessionId;
       if (sessionId != null) _onEvent(AcpConnected(sessionId));
+      // What the agent offers, then what the user chose for it before.
+      _adoptSettings(session.settings);
       if (replayHistory &&
           session is StepSession &&
           selection?.sessionId != null) {
@@ -371,6 +392,8 @@ class TaskController extends ChangeNotifier {
       _subagents.clear();
       _focusedSubagentId = null;
       _usage = null;
+      _settings = null;
+      _replayed.clear();
       _turnInput = 0;
       _turnOutput = 0;
       _turnTotal = 0;
@@ -614,6 +637,99 @@ class TaskController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Settings
+
+  /// Asks the agent to set [id] to [value]: which model to run on, how hard to
+  /// think, what to ask about, or whatever else it offers. A choice made while
+  /// nothing runs goes with the next turn. It is kept as what the user wants
+  /// for this agent, so its next task starts there.
+  ///
+  /// Returns false when there is no one to ask or the agent would not, which
+  /// is said in the conversation; nothing changes then.
+  Future<bool> setSetting(String id, String value) =>
+      _setSetting(id, value, remember: true);
+
+  Future<bool> _setSetting(
+    String id,
+    String value, {
+    required bool remember,
+  }) async {
+    final session = _session;
+    if (session == null || _closed) return false;
+    if (_settings?[id] != null) {
+      _settings = _settings!.changing(id, true);
+      notifyListeners();
+    }
+    try {
+      await session.setSetting(id, value);
+    } on Object catch (error) {
+      if (_closed) return false;
+      final reason = error is AcpException
+          ? error.message
+          : TransportSecurity.redactText(error.toString());
+      _changed(
+        () => _items.add(
+          ChatItem.notice(
+            AppStrings.current.t(
+              'workbench.settingFailed',
+              args: {'setting': _settingName(id), 'error': reason},
+            ),
+          ),
+        ),
+      );
+      return false;
+    } finally {
+      if (identical(_session, session)) {
+        // The session says what is in effect; it may have said it already.
+        _settings = session.settings ?? _settings?.changing(id, false);
+        notifyListeners();
+      }
+    }
+    if (remember) settingsStore.remember(app.id, id, value);
+    return true;
+  }
+
+  /// What to call the setting [id] in what the user reads: the well-known
+  /// ones are the app's to name, the rest are named as the agent named them.
+  String _settingName(String id) => switch (id) {
+    AcpSettingIds.model => AppStrings.current.t('workbench.settingModel'),
+    AcpSettingIds.thinking => AppStrings.current.t('workbench.settingThinking'),
+    AcpSettingIds.permission => AppStrings.current.t(
+      'workbench.settingPermission',
+    ),
+    AcpSettingIds.mode => AppStrings.current.t('workbench.settingMode'),
+    _ => _settings?[id]?.name ?? id,
+  };
+
+  /// Takes [settings] as what the agent offers, then asks for the choices the
+  /// user made for this agent before, for as long as it still offers them.
+  void _adoptSettings(AcpSettings? settings) {
+    if (settings == null) return;
+    _settings = settings;
+    _replayRemembered();
+    notifyListeners();
+  }
+
+  /// A choice from before waits until the agent says it is on offer, which
+  /// may be after the session started: it is asked for then, once. One the
+  /// agent no longer offers is left alone, and not asked for again.
+  void _replayRemembered() {
+    final settings = _settings;
+    if (settings == null || _session == null) return;
+    for (final choice in settingsStore.choicesFor(app.id).values.entries) {
+      if (_replayed.contains(choice.key)) continue;
+      final setting = settings[choice.key];
+      if (setting == null || setting.options.isEmpty) continue;
+      _replayed.add(choice.key);
+      if (setting.value == choice.value) continue;
+      if (!setting.options.any((option) => option.value == choice.value)) {
+        continue;
+      }
+      unawaited(_setSetting(choice.key, choice.value, remember: false));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Events
 
   void _onEvent(AcpEvent event) {
@@ -749,6 +865,11 @@ class TaskController extends ChangeNotifier {
       _changed(() => _items.add(ChatItem.notice(event.message)));
     } else if (event is AcpUsage) {
       _changed(() => _usage = event);
+      return;
+    } else if (event is AcpSettings) {
+      _settings = event;
+      _replayRemembered();
+      notifyListeners();
       return;
     } else if (event is AcpTurnUsage) {
       _changed(() {

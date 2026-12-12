@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:a2ui_core/a2ui_core.dart' show BasicCatalog;
 import 'package:acp_dart/acp_dart.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../a2ui/agent_catalog.dart';
 import '../l10n/app_strings.dart';
@@ -209,6 +210,126 @@ class AcpPermissionClosed extends AcpEvent {
   final String id;
 }
 
+/// The settings every session is asked about by the same name.
+abstract final class AcpSettingIds {
+  static const model = 'model';
+
+  /// How hard the agent thinks before it answers, where it has a say.
+  static const thinking = 'thinking';
+
+  /// What the agent does before a tool changes anything.
+  static const permission = 'permission';
+
+  /// The agent's own modes for a session, such as build and plan.
+  static const mode = 'mode';
+
+  /// The ones the app names itself and remembers for the next task; the
+  /// rest are whatever an agent offers, named as it names them.
+  static const wellKnown = {model, thinking, permission, mode};
+}
+
+/// One value a setting can be given.
+class AcpSettingOption {
+  const AcpSettingOption({
+    required this.value,
+    required this.name,
+    this.description,
+    this.group,
+  });
+
+  final String value;
+  final String name;
+
+  /// A line under the name: what the choice means, or where it leads.
+  final String? description;
+
+  /// The heading the agent files the choice under, when it files them.
+  final String? group;
+}
+
+/// One thing the agent lets the user choose for its session: which model to
+/// run on, how hard to think, what to ask about, or whatever else it offers.
+class AcpSetting {
+  const AcpSetting({
+    required this.id,
+    required this.name,
+    required this.options,
+    this.value,
+    this.description,
+    this.changing = false,
+    this.pending = false,
+  });
+
+  final String id;
+
+  /// As the agent names it; the well-known ones are named by the app.
+  final String name;
+  final String? description;
+
+  /// What is in effect: what the agent last said, or what the user chose.
+  final String? value;
+  final List<AcpSettingOption> options;
+
+  /// The agent is being asked to change it now.
+  final bool changing;
+
+  /// Chosen while the agent had nothing running: it goes with the next turn.
+  final bool pending;
+
+  AcpSettingOption? get current {
+    final value = this.value;
+    if (value == null) return null;
+    for (final option in options) {
+      if (option.value == value) return option;
+    }
+    return null;
+  }
+
+  AcpSetting copyWith({String? value, bool? changing, bool? pending}) {
+    return AcpSetting(
+      id: id,
+      name: name,
+      description: description,
+      options: options,
+      value: value ?? this.value,
+      changing: changing ?? this.changing,
+      pending: pending ?? this.pending,
+    );
+  }
+}
+
+/// What the agent lets the user choose for its session, as it last said. A
+/// whole answer: it takes the place of what was said before.
+class AcpSettings extends AcpEvent {
+  const AcpSettings(this.choices);
+
+  static const none = AcpSettings([]);
+
+  final List<AcpSetting> choices;
+
+  AcpSetting? operator [](String id) {
+    for (final choice in choices) {
+      if (choice.id == id) return choice;
+    }
+    return null;
+  }
+
+  /// The same answer with [changed] in place of the setting of its id.
+  AcpSettings withSetting(AcpSetting changed) => AcpSettings([
+    for (final choice in choices)
+      if (choice.id == changed.id) changed else choice,
+    if (this[changed.id] == null) changed,
+  ]);
+
+  /// The same answer, with the setting [id] being changed or not.
+  AcpSettings changing(String id, bool changing) {
+    final choice = this[id];
+    return choice == null
+        ? this
+        : withSetting(choice.copyWith(changing: changing));
+  }
+}
+
 class AcpFailure extends AcpEvent {
   const AcpFailure(this.message);
   final String message;
@@ -268,10 +389,20 @@ abstract class AgentSession {
   String? get sessionId;
   bool get isConnected;
   String get diagnostic;
+
+  /// What the agent lets the user choose for this session, as it last said;
+  /// null until it has said.
+  AcpSettings? get settings;
+
   Future<void> sendPrompt(String text);
   Future<void> cancel();
   Future<void> respondPermission(String requestId, String optionId);
   Future<void> cancelPermission(String requestId);
+
+  /// Asks the agent to set [id] to [value]. What is in effect afterwards comes
+  /// as an [AcpSettings] event; the future fails, with the reason, when the
+  /// agent will not.
+  Future<void> setSetting(String id, String value);
   Future<void> dispose();
 }
 
@@ -319,6 +450,22 @@ class AcpSession implements AgentSession {
   bool _preferDshAccount = false;
   String _lastStderr = '';
 
+  /// Stands in for the way to an agent while under test: it hands back
+  /// both ends of what the agent would say. Null in normal use.
+  @visibleForTesting
+  static AcpStream Function(AcpSpec spec, String? target)? debugStreamFactory;
+
+  /// What the agent said its session can be set to, as it last said.
+  List<SessionConfigOption> _configOptions = const [];
+  List<ModelInfo> _availableModels = const [];
+  String? _currentModelId;
+  SessionModeState? _modes;
+  String? _currentModeId;
+  AcpSettings? _settings;
+
+  /// The settings the agent is being asked to change right now.
+  final Set<String> _changing = {};
+
   @override
   Stream<AcpEvent> get events => _events.stream;
 
@@ -330,6 +477,9 @@ class AcpSession implements AgentSession {
 
   @override
   String get diagnostic => TransportSecurity.redactText(_lastStderr.trim());
+
+  @override
+  AcpSettings? get settings => _settings;
 
   static String? _localAgentId(AcpTransportKind kind) => switch (kind) {
     AcpTransportKind.mcode => 'mcode',
@@ -429,15 +579,55 @@ class AcpSession implements AgentSession {
 
   Future<void> _start(AcpSpec spec, {String? target}) async {
     final client = _AcpClient(this);
-    AcpStream stream;
-    String workspace;
+    final (stream, workspace) = await _transport(spec, target);
+    _stream = stream;
+    _connection = ClientSideConnection((_) => client, _watchStream(stream));
+
+    final initialized = await _connection!.initialize(
+      InitializeRequest(
+        protocolVersion: 1,
+        clientCapabilities: ClientCapabilities(
+          meta: {
+            'a2ui': {
+              'versions': ['1.0'],
+              'catalogs': [BasicCatalog.v1_0Id, agentCatalogId],
+            },
+          },
+        ),
+      ),
+    );
+    if (initialized.protocolVersion < 1) {
+      throw AcpException(AppStrings.current.t('acp.errorUnsupported'));
+    }
+
+    final session = await _connection!.newSession(
+      NewSessionRequest(cwd: workspace, mcpServers: const []),
+    );
+    if (_preferDshAccount) {
+      await _preferDshAccountModel(session);
+    }
+    _sessionId = session.sessionId;
+    _adoptSettings(session);
+    _events.add(AcpConnected(session.sessionId));
+  }
+
+  /// The way to the agent, and the folder its session runs in.
+  Future<(AcpStream, String)> _transport(AcpSpec spec, String? target) async {
     // A bridge token is sent as a header; the URL that reaches the socket is
     // the one that was saved, and it holds no credential.
     final headers = await BridgeCredentials.headersFor(
       target ?? spec.target,
       bridge: BridgeAgent.forTransport(spec.transport) != null,
     );
-
+    final standIn = debugStreamFactory;
+    if (standIn != null) {
+      return (
+        standIn(spec, target),
+        spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path,
+      );
+    }
+    String workspace;
+    AcpStream stream;
     switch (spec.transport) {
       case AcpTransportKind.local:
         final resolved = await LocalAgents.resolveLocal(
@@ -505,35 +695,223 @@ class AcpSession implements AgentSession {
       case AcpTransportKind.step:
         throw AcpException(AppStrings.current.t('acp.errorUnsupported'));
     }
+    return (stream, workspace);
+  }
 
-    _stream = stream;
-    _connection = ClientSideConnection((_) => client, _watchStream(stream));
+  /// Takes what the agent said its session can be set to.
+  void _adoptSettings(NewSessionResponse response) {
+    _configOptions = response.configOptions ?? const [];
+    final models = response.models;
+    _availableModels = models?.availableModels ?? const [];
+    _currentModelId = models?.currentModelId;
+    _modes = response.modes;
+    _currentModeId = response.modes?.currentModeId;
+    _saySettings();
+  }
 
-    final initialized = await _connection!.initialize(
-      InitializeRequest(
-        protocolVersion: 1,
-        clientCapabilities: ClientCapabilities(
-          meta: {
-            'a2ui': {
-              'versions': ['1.0'],
-              'catalogs': [BasicCatalog.v1_0Id, agentCatalogId],
-            },
-          },
+  /// Says what the session can be set to, to whoever listens, and keeps it
+  /// for whoever listens later.
+  void _saySettings() {
+    final choices = <AcpSetting>[];
+    final hasModels = _availableModels.isNotEmpty;
+    if (hasModels) {
+      choices.add(
+        AcpSetting(
+          id: AcpSettingIds.model,
+          name: 'Model',
+          value: _currentModelId,
+          options: List.unmodifiable([
+            for (final model in _availableModels)
+              AcpSettingOption(
+                value: model.modelId,
+                name: model.name,
+                description: model.description,
+              ),
+          ]),
+          changing: _changing.contains(AcpSettingIds.model),
         ),
-      ),
-    );
-    if (initialized.protocolVersion < 1) {
-      throw AcpException(AppStrings.current.t('acp.errorUnsupported'));
+      );
     }
+    final modes = _modes;
+    if (modes != null && modes.availableModes.isNotEmpty) {
+      choices.add(
+        AcpSetting(
+          id: AcpSettingIds.mode,
+          name: 'Mode',
+          value: _currentModeId,
+          options: List.unmodifiable([
+            for (final mode in modes.availableModes)
+              AcpSettingOption(
+                value: mode.id,
+                name: mode.name,
+                description: mode.description,
+              ),
+          ]),
+          changing: _changing.contains(AcpSettingIds.mode),
+        ),
+      );
+    }
+    for (final option in _configOptions) {
+      // Said once: the agent's own list of models stands over a choice of
+      // them among its options.
+      if (hasModels && option.id == AcpSettingIds.model) continue;
+      final setting = _settingOf(option);
+      if (setting != null) choices.add(setting);
+    }
+    final settings = _settings = AcpSettings(List.unmodifiable(choices));
+    if (!_disposed && !_events.isClosed) _events.add(settings);
+  }
 
-    final session = await _connection!.newSession(
-      NewSessionRequest(cwd: workspace, mcpServers: const []),
-    );
-    if (_preferDshAccount) {
-      await _preferDshAccountModel(session);
+  /// The setting behind one of the agent's options, or null for one that
+  /// cannot be shown: a value that is not a choice.
+  AcpSetting? _settingOf(SessionConfigOption option) {
+    final changing = _changing.contains(option.id);
+    if (option.type == 'boolean') {
+      if (option.currentValue is! bool) return null;
+      return AcpSetting(
+        id: option.id,
+        name: option.name,
+        description: option.description,
+        value: (option.currentValue as bool).toString(),
+        options: const [
+          AcpSettingOption(value: 'true', name: 'On'),
+          AcpSettingOption(value: 'false', name: 'Off'),
+        ],
+        changing: changing,
+      );
     }
-    _sessionId = session.sessionId;
-    _events.add(AcpConnected(session.sessionId));
+    if (option.currentValue is! String) return null;
+    final choices = <AcpSettingOption>[];
+    final raw = option.options;
+    AcpSettingOption choiceOf(
+      SessionConfigSelectOption choice, [
+      String? group,
+    ]) => AcpSettingOption(
+      value: choice.value,
+      name: choice.name,
+      description: choice.description,
+      group: group,
+    );
+    if (raw is UngroupedSessionConfigSelectOptions) {
+      choices.addAll(raw.options.map(choiceOf));
+    } else if (raw is GroupedSessionConfigSelectOptions) {
+      for (final group in raw.groups) {
+        choices.addAll(
+          group.options.map((choice) => choiceOf(choice, group.name)),
+        );
+      }
+    }
+    return AcpSetting(
+      id: option.id,
+      name: option.name,
+      description: option.description,
+      value: option.currentValue as String,
+      options: List.unmodifiable(choices),
+      changing: changing,
+    );
+  }
+
+  /// Notes that the agent's option [option] now has [value], after it took it.
+  void _setOptionValue(SessionConfigOption option, String value) {
+    _configOptions = List.unmodifiable([
+      for (final current in _configOptions)
+        if (!identical(current, option) && current.id != option.id)
+          current
+        else
+          SessionConfigOption(
+            meta: current.meta,
+            id: current.id,
+            name: current.name,
+            description: current.description,
+            category: current.category,
+            type: current.type,
+            currentValue: current.type == 'boolean' ? value == 'true' : value,
+            options: current.options,
+          ),
+    ]);
+  }
+
+  /// A change the agent told of in a kind of update this library does not
+  /// know: which model is in effect, or which ones there are.
+  void _onUnknownUpdate(Map<String, dynamic> raw) {
+    try {
+      switch (raw['sessionUpdate']) {
+        case 'current_model_update':
+          final id = raw['currentModelId'];
+          if (id is String) _currentModelId = id;
+        case 'available_models_update':
+          final listed = raw['availableModels'];
+          if (listed is List) {
+            _availableModels = List.unmodifiable([
+              for (final raw in listed)
+                if (raw is Map) ModelInfo.fromJson(raw.cast<String, dynamic>()),
+            ]);
+          }
+        default:
+          return;
+      }
+      _saySettings();
+    } on Object {
+      // Said the way it was; the next answer sets it right.
+    }
+  }
+
+  @override
+  Future<void> setSetting(String id, String value) async {
+    final connection = _connection;
+    final sessionId = _sessionId;
+    if (connection == null || sessionId == null || _disposed) {
+      throw AcpException(AppStrings.current.t('acp.errorNotConnected'));
+    }
+    final setting = _settings?[id];
+    if (setting == null ||
+        !setting.options.any((option) => option.value == value)) {
+      throw AcpException(AppStrings.current.t('workbench.settingNotOffered'));
+    }
+    _changing.add(id);
+    _saySettings();
+    try {
+      if (id == AcpSettingIds.model && _availableModels.isNotEmpty) {
+        await connection.setSessionModel(
+          SetSessionModelRequest(sessionId: sessionId, modelId: value),
+        );
+        _currentModelId = value;
+      } else if (id == AcpSettingIds.mode) {
+        await connection.setSessionMode(
+          SetSessionModeRequest(sessionId: sessionId, modeId: value),
+        );
+        _currentModeId = value;
+      } else {
+        final option = _configOptions
+            .where((option) => option.id == id)
+            .firstOrNull;
+        // A yes-and-no option is asked in its own terms, and says so.
+        final boolean = option?.type == 'boolean';
+        final answer = await connection.setSessionConfigOption(
+          SetSessionConfigOptionRequest(
+            sessionId: sessionId,
+            configId: id,
+            value: boolean ? value == 'true' : value,
+            type: boolean ? 'boolean' : null,
+          ),
+        );
+        // Not every agent tells of the change; the one asked for stands.
+        if (answer.configOptions.isNotEmpty) {
+          _configOptions = answer.configOptions;
+        } else if (option != null) {
+          _setOptionValue(option, value);
+        }
+      }
+    } on Object catch (error) {
+      throw AcpException(
+        TransportSecurity.redactText(
+          error is RequestError ? error.message : error.toString(),
+        ),
+      );
+    } finally {
+      _changing.remove(id);
+      _saySettings();
+    }
   }
 
   /// dsh exposes two model groups: the API-key route and the signed-in
@@ -571,6 +949,8 @@ class AcpSession implements AgentSession {
             value: account.value,
           ),
         );
+        _setOptionValue(option, account.value);
+        _saySettings();
       } on Object {
         // Older dsh builds may not implement config options; keep the
         // default model rather than failing the whole session.
@@ -772,6 +1152,15 @@ class _AcpClient extends Client {
       );
     } else if (update is UsageUpdate) {
       session._events.add(AcpUsage(used: update.used, size: update.size));
+    } else if (update is ConfigOptionUpdate) {
+      // The whole list again: what was shown before is replaced.
+      session._configOptions = update.configOptions;
+      session._saySettings();
+    } else if (update is CurrentModeUpdateSessionUpdate) {
+      session._currentModeId = update.currentModeId;
+      session._saySettings();
+    } else if (update is UnknownSessionUpdate) {
+      session._onUnknownUpdate(update.rawJson);
     }
   }
 

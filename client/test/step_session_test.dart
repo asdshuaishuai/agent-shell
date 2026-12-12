@@ -119,9 +119,12 @@ void main() {
       HttpHeaders.authorizationHeader:
           'Bearer a token that must stay out of the URL',
     });
-    final request = socket.sent.single;
-    expect(request['method'], 'initialize');
-    expect(request.toString(), isNot(contains('must stay out of the URL')));
+    // It connects, then asks which models the host runs on; nothing else.
+    expect(socket.sent.map((frame) => frame['method']), [
+      'initialize',
+      'runtime.supported_models',
+    ]);
+    expect(socket.sent.toString(), isNot(contains('must stay out of the URL')));
   });
 
   test(
@@ -314,6 +317,324 @@ void main() {
       );
       expect(session.isConnected, isFalse);
       expect(socket.closed, isTrue);
+    },
+  );
+
+  // Settings: which model, how hard to think, what to ask about.
+
+  /// The models of the host, as it says them to `runtime.supported_models`.
+  const models = [
+    {
+      'id': 'teleai/xing4.1-preview',
+      'provider': 'teleai',
+      'model': 'xing4.1-preview',
+      'displayName': 'Xing 4.1 Preview',
+    },
+    {'id': 'teleai/nope', 'provider': 'teleai', 'model': 'nope'},
+    {'id': 'local/llama3.1:8b', 'provider': 'local', 'model': 'llama3.1:8b'},
+  ];
+
+  /// Lets what was asked for come back.
+  Future<void> answered() async {
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  Iterable<Map<String, dynamic>> sent(String prefix) => socket.sent.where(
+    (frame) => frame['method'].toString().startsWith(prefix),
+  );
+
+  test(
+    'it asks which models the host runs on, and offers what it says',
+    () async {
+      socket.answerInitialize(models: models);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      await answered();
+
+      expect(sent('runtime.supported_models'), hasLength(1));
+      final settings = session.settings!;
+      final model = settings[AcpSettingIds.model]!;
+      expect(model.options.map((option) => option.value), [
+        'teleai/xing4.1-preview',
+        'teleai/nope',
+        'local/llama3.1:8b',
+      ]);
+      // Said without a name, a model is named by what it is.
+      expect(model.options.map((option) => option.name), [
+        'Xing 4.1 Preview',
+        'teleai/nope',
+        'local/llama3.1:8b',
+      ]);
+      expect(model.value, isNull, reason: 'no turn has run, so none is');
+
+      final thinking = settings[AcpSettingIds.thinking]!;
+      expect(thinking.value, 'default');
+      expect(thinking.options.map((option) => option.value), [
+        'default',
+        'off',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+      ]);
+      expect(
+        settings[AcpSettingIds.permission]!.options.map(
+          (option) => option.value,
+        ),
+        ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk'],
+      );
+    },
+  );
+
+  test(
+    'a host that does not say which models it has still offers the rest',
+    () async {
+      // Asked, and never answered.
+      socket.answerInitialize(models: null);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      await answered();
+
+      final settings = session.settings!;
+      expect(settings[AcpSettingIds.model]!.options, isEmpty);
+      expect(settings[AcpSettingIds.thinking]!.value, 'default');
+      expect(settings[AcpSettingIds.permission]!.value, 'default');
+    },
+  );
+
+  test('what is chosen while nothing runs goes with the next turn', () async {
+    socket.answerInitialize(models: models);
+    final session = await StepSession.connect(app);
+    addTearDown(session.dispose);
+    final events = <AcpEvent>[];
+    final subscription = session.events.listen(events.add);
+    addTearDown(subscription.cancel);
+    await answered();
+
+    final before = events.length;
+    await session.setSetting(AcpSettingIds.model, 'local/llama3.1:8b');
+    await session.setSetting(AcpSettingIds.thinking, 'high');
+    await session.setSetting(AcpSettingIds.permission, 'plan');
+    // Nothing runs, so the host is not asked: there is no turn to change.
+    expect(sent('query.'), isEmpty);
+    // Each choice is said at once; with nothing running there is no more.
+    expect(events.skip(before).whereType<AcpSettings>(), hasLength(3));
+    final model = session.settings![AcpSettingIds.model]!;
+    expect(model.value, 'local/llama3.1:8b');
+    expect(model.pending, isTrue);
+    expect(model.changing, isFalse);
+    expect(session.settings![AcpSettingIds.thinking]!.pending, isTrue);
+    expect(session.settings![AcpSettingIds.permission]!.pending, isTrue);
+
+    Map<String, dynamic>? started;
+    socket.onSend = (frame) {
+      if (frame['method'] != 'query.start') return;
+      started = frame;
+      socket.respond(frame['id'] as String, {
+        'queryId': 'q_1',
+        'sessionId': 's_1',
+      });
+    };
+    await session.sendPrompt('Write hello.md');
+    expect((started!['payload'] as Map)['options'], {
+      'permissionMode': 'plan',
+      'hasPermissionCallback': true,
+      'model': 'local/llama3.1:8b',
+      'maxThinkingTokens': 49999,
+    });
+
+    // What the turn starts on is what is in effect, whatever was asked for.
+    socket.message('q_1', {
+      'type': 'system',
+      'subtype': 'init',
+      'session_id': 's_1',
+      'model': 'teleai/xing4.1-preview',
+      'permissionMode': 'default',
+    });
+    await answered();
+    final running = session.settings!;
+    expect(running[AcpSettingIds.model]!.value, 'teleai/xing4.1-preview');
+    expect(running[AcpSettingIds.permission]!.value, 'default');
+    expect(running[AcpSettingIds.thinking]!.value, 'high');
+    expect(running.choices.where((choice) => choice.pending), isEmpty);
+  });
+
+  test('thinking left at default sends no cap', () async {
+    socket.answerInitialize();
+    final session = await StepSession.connect(app);
+    addTearDown(session.dispose);
+    await answered();
+
+    await session.setSetting(AcpSettingIds.thinking, 'low');
+    await session.setSetting(AcpSettingIds.thinking, 'default');
+    expect(session.settings![AcpSettingIds.thinking]!.pending, isFalse);
+
+    Map<String, dynamic>? started;
+    socket.onSend = (frame) {
+      if (frame['method'] != 'query.start') return;
+      started = frame;
+      socket.respond(frame['id'] as String, {'queryId': 'q_1'});
+    };
+    await session.sendPrompt('Write hello.md');
+    expect((started!['payload'] as Map)['options'], {
+      'permissionMode': 'default',
+      'hasPermissionCallback': true,
+    });
+  });
+
+  test('a choice made while a turn runs is changed at once', () async {
+    socket.answerInitialize(models: models);
+    final session = await StepSession.connect(app);
+    addTearDown(session.dispose);
+    final events = <AcpEvent>[];
+    final subscription = session.events.listen(events.add);
+    addTearDown(subscription.cancel);
+    await answered();
+
+    // What the host ends up on when asked for another model: that one, or
+    // one it falls back to.
+    String? fallsBackTo;
+    socket.onSend = (frame) {
+      final id = frame['id'] as String;
+      switch (frame['method']) {
+        case 'query.start':
+          socket.respond(id, {'queryId': 'q_1', 'sessionId': 's_1'});
+        case 'query.set_model':
+          final model = (frame['payload'] as Map)['model'] as String;
+          if (model == 'teleai/nope') {
+            socket.refuse(
+              id,
+              'MODEL_UNAVAILABLE',
+              'teleai/nope is not available',
+            );
+          } else {
+            socket.respond(id, {'ok': true, 'model': fallsBackTo ?? model});
+          }
+        case 'query.set_max_thinking_tokens':
+          socket.respond(id, {'ok': true, 'applied': true, 'level': 'high'});
+        case 'query.set_permission_mode':
+          socket.respond(id, {'ok': true, 'permissionMode': 'plan'});
+      }
+    };
+    await session.sendPrompt('Write hello.md');
+
+    await session.setSetting(AcpSettingIds.model, 'local/llama3.1:8b');
+    final asked = sent('query.set_model').single;
+    expect(asked['payload'], {'model': 'local/llama3.1:8b'});
+    expect(asked['sessionId'], 's_1', reason: 'a change goes to its session');
+    var model = session.settings![AcpSettingIds.model]!;
+    expect(model.value, 'local/llama3.1:8b');
+    expect(model.pending, isFalse, reason: 'it is in effect now');
+    expect(model.changing, isFalse);
+
+    await session.setSetting(AcpSettingIds.thinking, 'high');
+    expect(sent('query.set_max_thinking_tokens').single['payload'], {
+      'tokens': 49999,
+    });
+    await session.setSetting(AcpSettingIds.permission, 'plan');
+    expect(sent('query.set_permission_mode').single['payload'], {
+      'mode': 'plan',
+    });
+    expect(session.settings![AcpSettingIds.thinking]!.value, 'high');
+    expect(session.settings![AcpSettingIds.permission]!.value, 'plan');
+
+    // What the host applied stands over what was asked for.
+    fallsBackTo = 'teleai/xing4.1-preview';
+    await session.setSetting(AcpSettingIds.model, 'local/llama3.1:8b');
+    expect(
+      session.settings![AcpSettingIds.model]!.value,
+      'teleai/xing4.1-preview',
+    );
+
+    // And what it would not is put back, with its reason.
+    final before = events.length;
+    fallsBackTo = null;
+    await expectLater(
+      session.setSetting(AcpSettingIds.model, 'teleai/nope'),
+      throwsA(
+        isA<AcpException>().having(
+          (error) => error.message,
+          'message',
+          'teleai/nope is not available',
+        ),
+      ),
+    );
+    model = session.settings![AcpSettingIds.model]!;
+    expect(model.value, 'teleai/xing4.1-preview');
+    expect(model.changing, isFalse);
+    // Said as changing, and said as it was.
+    expect(events.skip(before).whereType<AcpSettings>(), hasLength(2));
+  });
+
+  test(
+    'a change is said to be on its way until the host has answered',
+    () async {
+      socket.answerInitialize(models: models);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      final events = <AcpEvent>[];
+      final subscription = session.events.listen(events.add);
+      addTearDown(subscription.cancel);
+      await answered();
+
+      String? held;
+      socket.onSend = (frame) {
+        switch (frame['method']) {
+          case 'query.start':
+            socket.respond(frame['id'] as String, {
+              'queryId': 'q_1',
+              'sessionId': 's_1',
+            });
+          case 'query.set_model':
+            held = frame['id'] as String;
+        }
+      };
+      await session.sendPrompt('Write hello.md');
+
+      final changing = session.setSetting(
+        AcpSettingIds.model,
+        'local/llama3.1:8b',
+      );
+      await answered();
+      expect(session.settings![AcpSettingIds.model]!.changing, isTrue);
+
+      socket.respond(held!, {'ok': true, 'model': 'local/llama3.1:8b'});
+      await changing;
+      expect(session.settings![AcpSettingIds.model]!.changing, isFalse);
+    },
+  );
+
+  test(
+    'a choice the host does not offer is refused without being asked',
+    () async {
+      socket.answerInitialize(models: models);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      await answered();
+
+      final refused = throwsA(
+        isA<AcpException>().having(
+          (error) => error.message,
+          'message',
+          AppStrings.current.t('workbench.settingNotOffered'),
+        ),
+      );
+      await expectLater(
+        session.setSetting(AcpSettingIds.model, 'nope/model'),
+        refused,
+      );
+      await expectLater(
+        session.setSetting(AcpSettingIds.permission, 'yolo'),
+        refused,
+      );
+      await expectLater(
+        session.setSetting(AcpSettingIds.mode, 'plan'),
+        refused,
+      );
+      expect(sent('query.'), isEmpty);
     },
   );
 }

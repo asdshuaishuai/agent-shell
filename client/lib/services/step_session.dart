@@ -30,6 +30,32 @@ class StepSession implements AgentSession {
   /// already been mangled on the way here.
   static const _maxFrameChars = 16 * 1024 * 1024;
 
+  /// How hard the host thinks, by the token budget that asks for each: it
+  /// names the level by the size of the budget it is given.
+  static const _thinkingTokens = <String, int>{
+    'off': 0,
+    'minimal': 1999,
+    'low': 7999,
+    'medium': 19999,
+    'high': 49999,
+    'xhigh': 50000,
+  };
+
+  /// Left to the host, which has a default of its own and one per model.
+  static const _thinkingDefault = 'default';
+
+  /// What the host does before a tool changes anything, as it names them.
+  static const _permissionModes = [
+    'default',
+    'acceptEdits',
+    'plan',
+    'bypassPermissions',
+    'dontAsk',
+  ];
+
+  /// Asks for every tool, the way the app has from the start.
+  static const _permissionAsk = 'default';
+
   final WebSocket _socket;
   final StreamController<AcpEvent> _events =
       StreamController<AcpEvent>.broadcast();
@@ -42,6 +68,22 @@ class StepSession implements AgentSession {
 
   /// Requests put to the user, oldest first, that the user has not answered.
   final List<String> _openPermissions = [];
+
+  /// The models the host can run on, as it listed them.
+  List<AcpSettingOption> _models = const [];
+
+  /// What is in effect: what the host last said, or what the user chose.
+  String? _model;
+  String _thinking = _thinkingDefault;
+  String _permission = _permissionAsk;
+  AcpSettings? _settings;
+
+  /// The settings the user chose while nothing ran: they go with the next
+  /// prompt, since the host only changes them for a turn in flight.
+  Set<String> _pendingSettings = {};
+
+  /// The settings the host is being asked to change right now.
+  final Set<String> _changing = {};
   StreamSubscription<dynamic>? _subscription;
 
   /// Opens the socket for [connect]; a test supplies its own other end.
@@ -72,6 +114,9 @@ class StepSession implements AgentSession {
 
   @override
   String get diagnostic => TransportSecurity.redactText(_lastError);
+
+  @override
+  AcpSettings? get settings => _settings;
 
   /// Notices StepCode sent while it was starting, oldest first, such as an MCP
   /// server that could not start. They arrived before [events] had a
@@ -120,6 +165,85 @@ class StepSession implements AgentSession {
       throw AcpException(_errorMessage(response));
     }
     _initialized = true;
+    _saySettings();
+    unawaited(_loadModels());
+  }
+
+  /// Asks which models the host can run on. It is a convenience: without the
+  /// list there is still the model in effect, only nothing to change it to.
+  Future<void> _loadModels() async {
+    try {
+      final response = await _sendRequest(
+        'runtime.supported_models',
+        const {},
+        timeout: const Duration(seconds: 5),
+      );
+      if (_disposed || response['error'] != null) return;
+      final listed = _record(response['payload'])['models'];
+      if (listed is! List) return;
+      if (listed.isEmpty) return; // Said already: there is none to choose.
+      _models = List.unmodifiable([
+        for (final raw in listed)
+          if (raw is Map && raw['id'] is String)
+            AcpSettingOption(
+              value: raw['id'] as String,
+              name: raw['displayName'] as String? ?? raw['id'] as String,
+            ),
+      ]);
+      _saySettings();
+    } on Object {
+      // Nothing to choose from; the one in effect is still said.
+    }
+  }
+
+  /// Says what is in effect, to whoever listens, and keeps it for whoever
+  /// listens later.
+  void _saySettings() {
+    final settings = _settings = AcpSettings([
+      AcpSetting(
+        id: AcpSettingIds.model,
+        name: 'Model',
+        options: _models,
+        value: _model,
+        pending: _pendingSettings.contains(AcpSettingIds.model),
+        changing: _changing.contains(AcpSettingIds.model),
+      ),
+      AcpSetting(
+        id: AcpSettingIds.thinking,
+        name: 'Thinking',
+        options: [
+          for (final level in [_thinkingDefault, ..._thinkingTokens.keys])
+            AcpSettingOption(value: level, name: level),
+        ],
+        value: _thinking,
+        pending: _pendingSettings.contains(AcpSettingIds.thinking),
+        changing: _changing.contains(AcpSettingIds.thinking),
+      ),
+      AcpSetting(
+        id: AcpSettingIds.permission,
+        name: 'Permission',
+        options: [
+          for (final mode in _permissionModes)
+            AcpSettingOption(value: mode, name: mode),
+        ],
+        value: _permission,
+        pending: _pendingSettings.contains(AcpSettingIds.permission),
+        changing: _changing.contains(AcpSettingIds.permission),
+      ),
+    ]);
+    if (!_disposed) _events.add(settings);
+  }
+
+  /// Takes [settings] back as what is in effect, after the host would not
+  /// change it.
+  void _takeBack(AcpSettings settings) {
+    _model = settings[AcpSettingIds.model]?.value;
+    _thinking = settings[AcpSettingIds.thinking]?.value ?? _thinkingDefault;
+    _permission = settings[AcpSettingIds.permission]?.value ?? _permissionAsk;
+    _pendingSettings = {
+      for (final choice in settings.choices)
+        if (choice.pending) choice.id,
+    };
   }
 
   /// Replays the persisted turns of a resumed StepCode task. Call this after
@@ -381,6 +505,18 @@ class StepSession implements AgentSession {
         _connectedEmitted = true;
         _events.add(AcpConnected(sessionId));
       }
+      // What a turn starts on is what is in effect.
+      if (message['subtype'] == 'init') {
+        final model = message['model'];
+        if (model is String && model.isNotEmpty) _model = model;
+        final mode = message['permissionMode'];
+        if (mode is String && _permissionModes.contains(mode)) {
+          _permission = mode;
+        }
+        // The turn took what was chosen for it; it is in effect now.
+        _pendingSettings.clear();
+        _saySettings();
+      }
       return;
     }
     if (type == 'assistant') {
@@ -512,7 +648,13 @@ class StepSession implements AgentSession {
       // The host asks before a tool that changes anything, but only of a
       // client that says it will answer. Told nothing, it blocks the tool
       // with "no interactive permission callback is available".
-      'options': {'permissionMode': 'default', 'hasPermissionCallback': true},
+      'options': {
+        'permissionMode': _permission,
+        'hasPermissionCallback': true,
+        // What the user chose while nothing ran goes with the next turn.
+        'model': ?_model,
+        'maxThinkingTokens': ?_thinkingTokens[_thinking],
+      },
     }, sessionId: _sessionId);
     if (response['error'] != null) {
       throw AcpException(_errorMessage(response));
@@ -537,6 +679,98 @@ class StepSession implements AgentSession {
       // The turn may already have settled.
     }
   }
+
+  @override
+  Future<void> setSetting(String id, String value) async {
+    if (!_initialized || _disposed) {
+      throw AcpException(AppStrings.current.t('acp.errorNotConnected'));
+    }
+    if (!_offered(id, value)) {
+      throw AcpException(AppStrings.current.t('workbench.settingNotOffered'));
+    }
+    final before = _settings;
+    switch (id) {
+      case AcpSettingIds.model:
+        _model = value;
+      case AcpSettingIds.thinking:
+        _thinking = value;
+      case AcpSettingIds.permission:
+        _permission = value;
+    }
+    // The next prompt carries it whatever the host says now.
+    if (id != AcpSettingIds.thinking || value != _thinkingDefault) {
+      _pendingSettings.add(id);
+    } else {
+      _pendingSettings.remove(id);
+    }
+    // The host changes these for a turn in flight only; with nothing running
+    // there is nobody to ask.
+    if (_queryId == null) {
+      _saySettings();
+      return;
+    }
+    // Told at once, the change reaches the turn's next call.
+    _changing.add(id);
+    _saySettings();
+    try {
+      final response = await _sendRequest(
+        _setMethodOf(id),
+        _setPayloadOf(id, value),
+        sessionId: _sessionId,
+        timeout: const Duration(seconds: 10),
+      );
+      if (response['error'] != null) {
+        if (before != null) _takeBack(before);
+        throw AcpException(_errorMessage(response));
+      }
+      // What the host applied stands, and is in effect from now on.
+      final answer = _record(response['payload']);
+      final applied = switch (id) {
+        AcpSettingIds.model => answer['model'],
+        AcpSettingIds.thinking => answer['level'],
+        _ => answer['permissionMode'],
+      };
+      if (applied is String && applied.isNotEmpty && _offered(id, applied)) {
+        switch (id) {
+          case AcpSettingIds.model:
+            _model = applied;
+          case AcpSettingIds.thinking:
+            _thinking = applied;
+          case AcpSettingIds.permission:
+            _permission = applied;
+        }
+      }
+      _pendingSettings.remove(id);
+    } on Object {
+      if (before != null) _takeBack(before);
+      rethrow;
+    } finally {
+      _changing.remove(id);
+      _saySettings();
+    }
+  }
+
+  /// Whether this session has a setting [id] that can be [value].
+  bool _offered(String id, String value) => switch (id) {
+    AcpSettingIds.model =>
+      _models.isEmpty || _models.any((option) => option.value == value),
+    AcpSettingIds.thinking =>
+      value == _thinkingDefault || _thinkingTokens.containsKey(value),
+    AcpSettingIds.permission => _permissionModes.contains(value),
+    _ => false,
+  };
+
+  static String _setMethodOf(String id) => switch (id) {
+    AcpSettingIds.model => 'query.set_model',
+    AcpSettingIds.thinking => 'query.set_max_thinking_tokens',
+    _ => 'query.set_permission_mode',
+  };
+
+  Map<String, dynamic> _setPayloadOf(String id, String value) => switch (id) {
+    AcpSettingIds.model => {'model': value},
+    AcpSettingIds.thinking => {'tokens': _thinkingTokens[value] ?? 0},
+    _ => {'mode': value},
+  };
 
   @override
   Future<void> respondPermission(String requestId, String optionId) async {

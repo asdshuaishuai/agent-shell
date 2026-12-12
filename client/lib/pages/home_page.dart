@@ -8,6 +8,7 @@ import '../l10n/app_strings.dart';
 import '../l10n/locale_controller.dart';
 import '../models/mini_app.dart';
 import '../models/workspace_selection.dart';
+import '../services/agent_settings_store.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import '../services/icon_resolver.dart';
@@ -61,6 +62,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The tasks the user had in front of them, once read.
   RecentTasksStore? _recent;
 
+  /// What the user chose for each agent before, once read.
+  AgentSettingsStore? _settings;
+
   final Set<String> _iconAttempts = {};
   final List<MiniApp> _openWebApps = [];
   String? _activeWebId;
@@ -97,15 +101,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Reads the recent tasks, and keeps the one store for as long as the start
-  /// page is up: the workbench puts its tasks down in the same one.
+  /// Reads the recent tasks and what was chosen for each agent, and keeps
+  /// both for as long as the start page is up: the workbench puts its tasks
+  /// down in the same store.
   Future<void> _readRecent() async {
     final store = await RecentTasksStore.load();
+    final settings = await AgentSettingsStore.load();
     if (!mounted) {
       store.dispose();
       return;
     }
-    setState(() => _recent = store);
+    setState(() {
+      _recent = store;
+      _settings = settings;
+    });
   }
 
   @override
@@ -180,6 +189,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
           initialSelection: selection,
           recentStore: _recent,
+          settingsStore: _settings,
         ),
       ),
     );
@@ -662,6 +672,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(Haptics.warn());
     // Its tasks are the agent's to keep; only the ways back to them go.
     _recent?.forgetAgent(app.id);
+    _settings?.forgetAgent(app.id);
     await _removeWithUndo(app);
   }
 

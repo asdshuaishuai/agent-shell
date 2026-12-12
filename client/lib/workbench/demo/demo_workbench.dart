@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../l10n/app_strings.dart';
 import '../../models/mini_app.dart';
 import '../../models/workspace_selection.dart';
 import '../../services/acp_session.dart';
@@ -969,6 +970,14 @@ class DemoSession implements AgentSession {
 
   @override
   Future<void> cancelPermission(String requestId) async {}
+
+  @override
+  AcpSettings? get settings => null;
+
+  @override
+  Future<void> setSetting(String id, String value) async {
+    throw AcpException(AppStrings.current.t('workbench.settingNotOffered'));
+  }
 
   @override
   Future<void> dispose() {
