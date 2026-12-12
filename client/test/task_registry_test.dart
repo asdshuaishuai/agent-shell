@@ -143,6 +143,36 @@ void main() {
     },
   );
 
+  test(
+    'a task in sight keeps its session while one out of sight can give one up',
+    () async {
+      registry.noteMaxHosts(TaskRegistry.agentIdOf(step), 3);
+      final beside = await registry.open(step);
+      final hidden = await registry.open(step);
+      final front = await registry.open(step);
+      await until(
+        () => registry.tasks.every((entry) => entry.controller.session != null),
+      );
+      // Shown beside the one in front, and used before the one out of sight.
+      registry.besideId = beside.id;
+
+      final fourth = await registry.open(step);
+      await until(() => fourth.controller.session != null);
+
+      expect(hidden.controller.suspended, isTrue);
+      expect(beside.controller.suspended, isFalse);
+      expect(front.controller.suspended, isFalse);
+
+      // Only a task in sight can give one up: the one left longest does.
+      await registry.close(hidden.id);
+      await front.controller.send('still running');
+      final fifth = await registry.open(step);
+      await until(() => fifth.controller.session != null);
+      expect(front.controller.suspended, isFalse, reason: 'running');
+      expect(beside.controller.suspended, isTrue);
+    },
+  );
+
   test('a running turn keeps its session, whoever is older', () async {
     final first = await registry.open(step);
     await until(() => first.controller.session != null);

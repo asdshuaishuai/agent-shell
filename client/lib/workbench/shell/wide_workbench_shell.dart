@@ -9,7 +9,9 @@ import '../../models/workspace_selection.dart';
 import '../../services/bridge_agents.dart';
 import '../../ui/adaptive_layout.dart';
 import '../../ui/app_widgets.dart';
+import '../agent_avatar.dart';
 import '../chrome/activity_bar.dart';
+import '../chrome/commands.dart' show tabTitle, altKeyName;
 import '../chrome/sidebar.dart';
 import '../chrome/status_bar.dart';
 import '../chrome/tab_state.dart';
@@ -32,8 +34,9 @@ import 'task_view.dart';
 /// Agents sit in a strip on the left; the sidebar shows the workspaces and
 /// tasks of the agent picked there; the main area holds a tab per task, with
 /// the task's output, changes and subagents under it and its plan, usage and
-/// subagent details beside it. Every edge between them can be dragged, and
-/// where it is left is remembered.
+/// subagent details beside it. In a wide window a second tab is shown beside
+/// the one in front. Every edge between them can be dragged, and where it is
+/// left is remembered.
 class WideWorkbenchShell extends StatelessWidget {
   const WideWorkbenchShell({
     super.key,
@@ -67,20 +70,39 @@ class WideWorkbenchShell extends StatelessWidget {
     final w = workbench;
     final layout = w.layout;
     final agent = w.sidebarAgent;
+    final size = MediaQuery.sizeOf(context);
 
-    final auxAllowed = useAuxiliaryBar(MediaQuery.sizeOf(context));
+    final split = w.splitShown(size);
+    final beside = split ? w.splitTab : null;
+
+    // What the user is at: the pane in front, or the one beside once they
+    // went into it. The panels, the status line and the keys are about it.
+    final current = w.currentTab(size);
+    final task = w.currentTask(size);
+    final controller = task?.controller;
+    final snapshot = controller?.workspaceSnapshot;
+    final sameAgent = controller != null && controller.app.id == agent?.id;
+
+    // Beside two conversations the plan bar gives way in a narrower window.
+    final auxAllowed = useAuxiliaryBar(size, split: split);
     final auxOpen = layout.auxOpen && auxAllowed;
 
     // What the bars may take at this size, so the conversation keeps its
-    // share of the window whatever was remembered from a larger one.
+    // share of the window whatever was remembered from a larger one. The
+    // main area keeps room for a conversation, or for two with the edge
+    // between them; every bar shown takes its own edge with it.
+    final edge = Splitter.thicknessOf(context);
     final room = constraints.maxWidth - ActivityBar.width;
+    final stageMin = split
+        ? 2 * conversationMinWidth + edge
+        : conversationMinWidth;
+    final forAux = auxOpen ? edge + WorkbenchLayout.auxMin : 0.0;
     final sidebarFits =
-        room - conversationMinWidth - (auxOpen ? WorkbenchLayout.auxMin : 0) >=
-        WorkbenchLayout.sidebarMin;
+        room - edge - WorkbenchLayout.sidebarMin - forAux >= stageMin;
     final sidebarOpen = layout.sidebarOpen && agent != null && sidebarFits;
     final sidebarMax = math.min(
       WorkbenchLayout.sidebarMax,
-      room - conversationMinWidth - (auxOpen ? WorkbenchLayout.auxMin : 0),
+      room - edge - forAux - stageMin,
     );
     final sidebarWidth = sidebarOpen
         ? math.min(layout.sidebarWidth, sidebarMax)
@@ -89,7 +111,7 @@ class WideWorkbenchShell extends StatelessWidget {
       WorkbenchLayout.auxMin,
       math.min(
         WorkbenchLayout.auxMax,
-        room - sidebarWidth - conversationMinWidth,
+        room - (sidebarOpen ? edge + sidebarWidth : 0) - edge - stageMin,
       ),
     );
     final auxWidth = auxOpen ? math.min(layout.auxWidth, auxMax) : 0.0;
@@ -109,11 +131,12 @@ class WideWorkbenchShell extends StatelessWidget {
         )
         .toDouble();
 
-    final task = w.activeTask;
-    final controller = task?.controller;
-    final snapshot = controller?.workspaceSnapshot;
-    final sameAgent = controller != null && controller.app.id == agent?.id;
-    final diff = w.activeDiff;
+    // Where two fit and there is a second tab to show, a tab says how it
+    // can be shown beside the one in front; the one beside already does.
+    final canBeside = useSideBySide(size) && w.splitCandidate != null;
+    String? hint(String id) => canBeside && id != beside?.id
+        ? s.t('workbench.splitHint', args: {'modifier': altKeyName})
+        : null;
 
     final tabs = <TabItem>[
       for (final tab in w.tabs)
@@ -124,15 +147,21 @@ class WideWorkbenchShell extends StatelessWidget {
             icon: Icons.chat_bubble_outline_rounded,
             state: tabStateOf(tab.controller),
             detail: '${tab.controller.app.name} · ${tab.title}',
+            hint: hint(tab.id),
           ),
           DiffTab() => TabItem(
             id: tab.id,
-            title: tab.file.path.split('/').last,
+            title: tabTitle(tab),
             icon: Icons.difference_outlined,
             detail: tab.file.path,
+            hint: hint(tab.id),
           ),
         },
     ];
+
+    // The other pane on screen, when there are two.
+    final other = {w.activeTab?.id, beside?.id}..remove(current?.id);
+    final shownBeside = other.firstOrNull;
 
     final usage = controller?.usage;
 
@@ -214,12 +243,25 @@ class WideWorkbenchShell extends StatelessWidget {
               children: [
                 WorkbenchTabStrip(
                   tabs: tabs,
-                  activeId: diff?.id ?? task?.id,
+                  activeId: current?.id,
+                  besideId: shownBeside,
                   onSelect: (id) {
                     for (final tab in w.tabs) {
                       if (tab.id == id) w.activateTab(tab);
                     }
                   },
+                  onSelectBeside: useSideBySide(size)
+                      ? (id) {
+                          // The one beside already: asking for it lets it go.
+                          if (split && beside?.id == id) {
+                            w.closeSplit();
+                            return;
+                          }
+                          for (final tab in w.tabs) {
+                            if (tab.id == id) w.showBeside(tab);
+                          }
+                        }
+                      : null,
                   onClose: (id) {
                     final entry = w.registry.byId(id);
                     if (entry != null) {
@@ -285,6 +327,21 @@ class WideWorkbenchShell extends StatelessWidget {
                                 current.copyWith(auxOpen: !current.auxOpen),
                           ),
                         ),
+                      // Two side by side only fit in a wide window, and only
+                      // once there is a second tab to show.
+                      if (useSideBySide(size))
+                        _StripButton(
+                          icon: Icons.view_column_outlined,
+                          tooltip: s.t(
+                            split
+                                ? 'workbench.splitHide'
+                                : 'workbench.splitShow',
+                          ),
+                          selected: split,
+                          onPressed: split || w.splitCandidate != null
+                              ? () => w.toggleSplit(size)
+                              : null,
+                        ),
                       const SizedBox(width: 4),
                     ],
                   ),
@@ -300,6 +357,7 @@ class WideWorkbenchShell extends StatelessWidget {
                                 context,
                                 auxOpen: auxOpen,
                                 bottomOpen: bottomOpen,
+                                split: split,
                               ),
                             ),
                             if (bottomOpen) ...[
@@ -483,34 +541,166 @@ class WideWorkbenchShell extends StatelessWidget {
     );
   }
 
-  /// What is in front in the main area: a change in its tab, the task's
-  /// conversation, or a way to start one.
+  /// What the main area shows: the tab in front and, where two fit and one
+  /// was asked for, another beside it. The edge between them can be dragged.
   Widget _stage(
     BuildContext context, {
     required bool auxOpen,
     required bool bottomOpen,
+    required bool split,
   }) {
     final w = workbench;
-    final diff = w.activeDiff;
-    if (diff != null) {
-      return ColoredBox(
-        color: editorColor(context),
-        child: FileDiffView(file: w.fileOf(diff)),
-      );
-    }
-    final task = w.activeTask;
+    final size = MediaQuery.sizeOf(context);
+    final beside = split ? w.splitTab : null;
+    final besideIsCurrent =
+        beside != null && w.currentTab(size)?.id == beside.id;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Each pane keeps a conversation's width, wherever the edge is left.
+        final room = math.max(
+          1.0,
+          constraints.maxWidth - Splitter.thicknessOf(context),
+        );
+        final least = math.min(conversationMinWidth / room, 0.5);
+        double kept(double fraction) => fraction
+            .clamp(math.max(0.2, least), math.min(0.8, 1 - least))
+            .toDouble();
+        final front = room * kept(w.layout.splitFraction);
+        return Row(
+          children: [
+            Expanded(
+              child: Listener(
+                // Going into the pane in front makes its task the one the
+                // workbench talks about again.
+                onPointerDown: (_) => w.useSplit(false),
+                child: _inFront(
+                  context,
+                  current: !besideIsCurrent,
+                  auxOpen: auxOpen,
+                  bottomOpen: bottomOpen,
+                ),
+              ),
+            ),
+            if (beside != null) ...[
+              Splitter(
+                axis: Axis.vertical,
+                // From where the edge is, which may not be where it was
+                // remembered: a pane never gives up its width.
+                onDrag: (delta) => w.setLayout(
+                  (current) => current.copyWith(
+                    splitFraction: kept(
+                      kept(current.splitFraction) + delta / room,
+                    ),
+                  ),
+                ),
+                onReset: () => w.setLayout(
+                  (current) => current.copyWith(
+                    splitFraction: WorkbenchLayout.defaultSplitFraction,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: room - front,
+                child: _beside(
+                  context,
+                  beside,
+                  current: besideIsCurrent,
+                  auxOpen: auxOpen,
+                  bottomOpen: bottomOpen,
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// The tab in front: a change, the task's conversation, or a way to start
+  /// one.
+  Widget _inFront(
+    BuildContext context, {
+    required bool current,
+    required bool auxOpen,
+    required bool bottomOpen,
+  }) {
+    final w = workbench;
     final agent = w.sidebarAgent;
-    if (task == null) {
-      return WorkbenchEmpty(
+    return switch (w.activeTab) {
+      DiffTab change => ColoredBox(
+        color: editorColor(context),
+        child: FileDiffView(file: w.fileOf(change)),
+      ),
+      TaskEntry task => _conversation(
+        context,
+        task,
+        current: current,
+        auxOpen: auxOpen,
+        bottomOpen: bottomOpen,
+      ),
+      null => WorkbenchEmpty(
         agents: w.agents,
         onNewTask: agent == null
             ? () {}
             : () => unawaited(actions.newTask(agent)),
         onAgent: (app) => unawaited(actions.newTask(app)),
-      );
-    }
-    // The plan and the subagents float over the transcript only where no
-    // panel shows them.
+      ),
+    };
+  }
+
+  /// The pane beside the one in front: a tab of its own under a strip that
+  /// says which.
+  Widget _beside(
+    BuildContext context,
+    WorkbenchTab tab, {
+    required bool current,
+    required bool auxOpen,
+    required bool bottomOpen,
+  }) {
+    final w = workbench;
+    final task = w.taskOf(tab);
+    return _SplitPane(
+      title: tabTitle(tab),
+      detail: switch (tab) {
+        TaskEntry() => '${tab.controller.app.name} · ${tab.title}',
+        DiffTab() => tab.file.path,
+      },
+      leading: switch (tab) {
+        TaskEntry() => AgentAvatar(agent: tab.controller.app, size: 16),
+        DiffTab() => const Icon(Icons.difference_outlined, size: 15),
+      },
+      state: task == null ? TabState.idle : tabStateOf(task.controller),
+      onUse: () => w.useSplit(true),
+      onSwap: w.swapSplit,
+      onClose: w.closeSplit,
+      child: switch (tab) {
+        DiffTab() => ColoredBox(
+          color: editorColor(context),
+          child: FileDiffView(file: w.fileOf(tab)),
+        ),
+        TaskEntry() => _conversation(
+          context,
+          tab,
+          current: current,
+          auxOpen: auxOpen,
+          bottomOpen: bottomOpen,
+          beside: true,
+        ),
+      },
+    );
+  }
+
+  /// The conversation of [task], wherever it stands. The plan and the
+  /// subagents float over the transcript only where no panel shows them, and
+  /// the panels show the task the user is at.
+  Widget _conversation(
+    BuildContext context,
+    TaskEntry task, {
+    required bool current,
+    required bool auxOpen,
+    required bool bottomOpen,
+    bool beside = false,
+  }) {
     return ColoredBox(
       color: editorColor(context),
       child: conversationFor(
@@ -518,10 +708,14 @@ class WideWorkbenchShell extends StatelessWidget {
         resources: resources,
         actions: actions,
         wide: true,
-        onOpenDiff: (path) => _openChanged(task, path),
+        // A change opened from beside stays beside: it shows where it was
+        // asked for.
+        onOpenDiff: beside
+            ? (path) => _openChanged(task, path, beside: true)
+            : (path) => _openChanged(task, path),
         overlays: (
-          plan: !auxOpen || w.layout.auxPane != 'plan',
-          subagents: !auxOpen && !bottomOpen,
+          plan: !current || !auxOpen || workbench.layout.auxPane != 'plan',
+          subagents: !current || (!auxOpen && !bottomOpen),
         ),
       ),
     );
@@ -529,10 +723,10 @@ class WideWorkbenchShell extends StatelessWidget {
 
   /// Shows how [task] changed the file at [path] in a tab, as the task last
   /// changed it.
-  void _openChanged(TaskEntry task, String path) {
+  void _openChanged(TaskEntry task, String path, {bool beside = false}) {
     for (final file in task.controller.workspaceSnapshot.files) {
       if (file.path == path) {
-        workbench.openDiff(task, file);
+        workbench.openDiff(task, file, beside: beside);
         return;
       }
     }
@@ -622,6 +816,107 @@ class _StripButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       splashRadius: 16,
+    );
+  }
+}
+
+/// The pane beside the one in front: a tab under a strip that says which it
+/// is, with a way to swap the two panes and to let go of this one.
+///
+/// Going into the pane, by pointer or by keyboard, makes its task the one the
+/// workbench talks about.
+class _SplitPane extends StatelessWidget {
+  const _SplitPane({
+    required this.leading,
+    required this.title,
+    required this.detail,
+    required this.state,
+    required this.onUse,
+    required this.onSwap,
+    required this.onClose,
+    required this.child,
+  });
+
+  /// As high as the header of a docked panel, which it sits level with.
+  static const headerHeight = 32.0;
+
+  final Widget leading;
+  final String title;
+
+  /// The whole of what the title shortens, for the tooltip.
+  final String detail;
+  final TabState state;
+  final VoidCallback onUse;
+  final VoidCallback onSwap;
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = AppStrings.current;
+    return ColoredBox(
+      color: editorColor(context),
+      child: Column(
+        children: [
+          // The strip is not the pane. Swapping the two or letting this one
+          // go is not going into it.
+          Container(
+            height: headerHeight,
+            padding: const EdgeInsets.fromLTRB(10, 0, 2, 0),
+            decoration: BoxDecoration(
+              color: panelColor(context),
+              border: Border(bottom: BorderSide(color: hairlineColor(context))),
+            ),
+            child: Row(
+              children: [
+                leading,
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Tooltip(
+                    message: detail,
+                    waitDuration: const Duration(milliseconds: 600),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                tabMark(state, theme.colorScheme.error),
+                _StripButton(
+                  icon: Icons.swap_horiz_rounded,
+                  tooltip: s.t('workbench.splitSwap'),
+                  onPressed: onSwap,
+                ),
+                _StripButton(
+                  icon: Icons.close_rounded,
+                  tooltip: s.t('workbench.splitHide'),
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Listener(
+              // Going into the pane: the workbench talks about its task.
+              onPointerDown: (_) => onUse(),
+              child: Focus(
+                // So does arriving in it by keyboard.
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (focused) {
+                  if (focused) onUse();
+                },
+                child: child,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,4 +1,7 @@
 import 'package:agent_shell_mvp/models/mini_app.dart';
+
+import 'dart:ui' show Size;
+
 import 'package:agent_shell_mvp/models/workspace_selection.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
 import 'package:agent_shell_mvp/services/agent_workspaces.dart';
@@ -297,6 +300,155 @@ void main() {
       expect(await workbench.loadIndex(notes), isNull);
       expect(asked, 0);
       expect(workbench.indexLoading(notes), isFalse);
+    });
+  });
+
+  group('side by side', () {
+    const desk = Size(1440, 900);
+
+    test('a tab goes beside the one in front, and stays until let go of', () async {
+      final one = await open(step);
+      final two = await open(claude);
+      workbench.toggleSplit(desk);
+
+      // In front stays the one opened last; beside goes the one used before.
+      expect(workbench.activeTask, same(two));
+      expect(workbench.splitTab, same(one));
+      expect(workbench.splitShown(desk), isTrue);
+      // Narrower than two, it is only remembered.
+      expect(workbench.splitShown(const Size(1200, 800)), isFalse);
+
+      // Asked again, the pane beside closes; asked once more, the same is back.
+      workbench.toggleSplit(desk);
+      expect(workbench.splitShown(desk), isFalse);
+      workbench.toggleSplit(desk);
+      expect(workbench.splitTab, same(one));
+
+      workbench.closeSplit();
+      expect(workbench.splitShown(desk), isFalse);
+      expect(
+        workbench.activeTask,
+        same(two),
+        reason: 'nothing moved in front on that account',
+      );
+    });
+
+    test('the tab beside takes the place in front when asked for it', () async {
+      final one = await open(step);
+      final two = await open(claude);
+      workbench.toggleSplit(desk);
+
+      workbench.activateTask(one);
+      expect(workbench.activeTask, same(one));
+      expect(workbench.splitTab, same(two), reason: 'what was in front');
+
+      workbench.swapSplit();
+      expect(workbench.activeTask, same(two));
+      expect(workbench.splitTab, same(one));
+    });
+
+    test(
+      'the pane the user is in is the one that stays when the other goes',
+      () async {
+        final one = await open(step);
+        final two = await open(claude);
+        workbench.toggleSplit(desk);
+        expect(workbench.currentTask(desk), same(two));
+
+        workbench.useSplit(true);
+        expect(workbench.currentTask(desk), same(one));
+        // Narrower than two there is only the one in front to be at.
+        expect(workbench.currentTask(const Size(1200, 800)), same(two));
+
+        workbench.closeSplit();
+        expect(
+          workbench.activeTask,
+          same(one),
+          reason: 'the task the user was at',
+        );
+        expect(workbench.splitShown(desk), isFalse);
+      },
+    );
+
+    test(
+      'the pane beside closes by itself once it has nothing else to show',
+      () async {
+        final one = await open(step);
+        final two = await open(claude);
+        workbench.toggleSplit(desk);
+
+        // The task in front is closed: the one beside is all that is left.
+        await workbench.registry.close(two.id);
+        expect(workbench.activeTask, same(one));
+        expect(workbench.splitShown(desk), isFalse);
+        expect(workbench.splitTab, isNull);
+
+        // A change in front has its conversation beside it; the change closed,
+        // that conversation is what is in front.
+        final three = await open(claude);
+        workbench.openDiff(three, change('a', '1'));
+        workbench.toggleSplit(desk);
+        expect(workbench.activeDiff, isNotNull);
+        expect(workbench.splitTab, same(three));
+        workbench.closeDiff(workbench.activeDiff!.id);
+        expect(workbench.splitShown(desk), isFalse);
+        expect(workbench.splitTab, isNull);
+      },
+    );
+
+    test(
+      'a change opened from beside stays there until it is asked for',
+      () async {
+        final one = await open(step);
+        final two = await open(claude);
+        workbench.toggleSplit(desk);
+
+        workbench.openDiff(one, change('lib/a.dart', 'one'), beside: true);
+        expect(
+          workbench.activeTask,
+          same(two),
+          reason: 'in front, nothing moved',
+        );
+        expect(workbench.activeDiff, isNull);
+        expect(
+          workbench.splitTab,
+          isA<DiffTab>().having((tab) => tab.file.path, 'path', 'lib/a.dart'),
+        );
+
+        // Asked for in front, the change takes the front, and what was in
+        // front goes beside it.
+        workbench.openDiff(one, change('lib/a.dart', 'two'));
+        expect(workbench.activeDiff?.file.newText, 'two');
+        expect(workbench.splitTab, same(two));
+        expect(workbench.diffTabs, hasLength(1));
+      },
+    );
+
+    test('what is said and done is about the pane the user is at', () async {
+      const where = WorkspaceSelection(cwd: '/w/app', workspaceName: 'app');
+      final one = await open(step, selection: where);
+      final two = await open(claude, selection: where);
+      workbench.toggleSplit(desk);
+      workbench.useSplit(true);
+
+      expect(workbench.currentTask(desk), same(one));
+      // The task the user was at is the one to pick up next time.
+      expect(workbench.recentStore.tasks.first.agentId, 'step');
+      // Used now, so the last to give up its session.
+      expect(one.lastUsed.isAfter(two.lastUsed), isTrue);
+    });
+
+    test('a change in front is about its task, whoever was in front', () async {
+      final one = await open(step);
+      final two = await open(claude);
+      workbench.openDiff(one, change('a', '1'));
+
+      expect(workbench.activeTask, same(two));
+      expect(
+        workbench.currentTask(desk),
+        same(one),
+        reason: 'the panels show the change, and what it came from',
+      );
     });
   });
 

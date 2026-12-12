@@ -36,6 +36,20 @@ void main() {
     expect(useSideBySide(const Size(1440, 900)), isTrue);
   });
 
+  test('beside two conversations the plan bar needs a wider window still', () {
+    // Two side by side fit; the plan bar does not fit beside them, and gives
+    // way: the plan can float, and the panel under them takes the rest.
+    expect(useSideBySide(const Size(1440, 900)), isTrue);
+    expect(useAuxiliaryBar(const Size(1440, 900), split: true), isFalse);
+    expect(useAuxiliaryBar(const Size(1539, 900), split: true), isFalse);
+    expect(useAuxiliaryBar(const Size(1540, 900), split: true), isTrue);
+    // With one conversation in front it is as before.
+    expect(useAuxiliaryBar(const Size(1440, 900)), isTrue);
+    // Never on a phone, or on a tablet in portrait.
+    expect(useAuxiliaryBar(const Size(874, 402), split: true), isFalse);
+    expect(useAuxiliaryBar(const Size(1200, 1600), split: true), isFalse);
+  });
+
   test('a phone never gets the bars, whatever its orientation', () {
     expect(useAuxiliaryBar(const Size(874, 402)), isFalse);
     expect(useAuxiliaryBar(const Size(390, 844)), isFalse);

@@ -22,17 +22,34 @@ typedef ConversationOverlays = ({bool plan, bool subagents});
 /// How far from the end the transcript still counts as being at its end.
 const _nearBottomDistance = 72.0;
 
+/// Where a task's transcript was left: how far down, and whether that was
+/// its end. It outlives the [ConversationView] that shows the transcript, so
+/// another tab or pane in front does not lose it.
+class TranscriptPlace {
+  /// How far down the transcript was, when it was not left at its end.
+  double? offset;
+
+  /// At its end, where what arrives is followed. So it starts, and stays
+  /// until the user scrolls away from the end.
+  bool atEnd = true;
+}
+
 /// The transcript of one task, with the place to write to the agent under it.
 ///
 /// The view follows its [controller]: it is rebuilt with every change of the
 /// task. While the user has scrolled up to read, what arrives is only marked
 /// and never followed, until they come back to the end.
+///
+/// Where the transcript was is kept for the task in [place], which outlives
+/// this view: another tab or pane in front does not lose it, and the view
+/// can be mounted wherever there is room for it.
 class ConversationView extends StatefulWidget {
   const ConversationView({
     super.key,
     required this.controller,
     required this.highlighter,
     required this.input,
+    required this.place,
     this.wide = false,
     this.composer = true,
     this.overlays = const (plan: true, subagents: true),
@@ -48,6 +65,9 @@ class ConversationView extends StatefulWidget {
 
   /// What the user typed to this task and has not sent yet.
   final TextEditingController input;
+
+  /// Where the transcript was left, for when it is shown again.
+  final TranscriptPlace place;
 
   /// A wide layout leaves plan entries out of the transcript: the plan is a
   /// panel of its own there.
@@ -85,6 +105,14 @@ class _ConversationViewState extends State<ConversationView> {
   int _scrollGeneration = 0;
   bool _scrollScheduled = false;
 
+  /// A scroll to the end is on its way. Until it lands the transcript counts
+  /// as at its end, though it is not there yet, so that it is left there.
+  bool _seekingEnd = false;
+
+  /// The width the transcript was last laid out at. Another one means the
+  /// text wraps differently, so whatever was at its end is elsewhere now.
+  double? _width;
+
   TaskController get _task => widget.controller;
 
   @override
@@ -94,8 +122,6 @@ class _ConversationViewState extends State<ConversationView> {
       ..onScrollToBottom = _scrollToBottom
       ..addListener(_onTaskChanged);
     _scroll.addListener(_onScroll);
-    // A transcript brought back from another tab is where it was left, which
-    // need not be its end.
     WidgetsBinding.instance.addPostFrameCallback((_) => _readPosition());
   }
 
@@ -135,7 +161,12 @@ class _ConversationViewState extends State<ConversationView> {
   /// they are scrolled up, incoming events must not yank the viewport away.
   void _onScroll() {
     if (!_scroll.hasClients) return;
-    final near = _atEnd;
+    final place = widget.place;
+    final near = _atEnd || _seekingEnd;
+    // Kept for when the transcript is shown again.
+    place
+      ..offset = _scroll.position.pixels
+      ..atEnd = near;
     if (near == _nearBottom) return;
     setState(() {
       _nearBottom = near;
@@ -143,10 +174,37 @@ class _ConversationViewState extends State<ConversationView> {
     });
   }
 
+  /// Takes the transcript to where it was left. One left at its end goes to
+  /// its end wherever that is now, since the text wraps differently in a
+  /// pane of another width; any other to the place it was stopped at.
   void _readPosition() {
     if (!mounted || !_scroll.hasClients) return;
-    _nearBottom = _atEnd;
-    if (!_nearBottom) setState(() {});
+    final was = _nearBottom;
+    final place = widget.place;
+    final position = _scroll.position;
+    if (place.atEnd) {
+      _nearBottom = true;
+      _scroll.jumpTo(position.maxScrollExtent);
+    } else {
+      final offset = place.offset;
+      if (offset != null) {
+        _scroll.jumpTo(offset.clamp(0.0, position.maxScrollExtent).toDouble());
+      }
+      _nearBottom = _atEnd;
+    }
+    if (was != _nearBottom) setState(() {});
+  }
+
+  /// Lays the transcript out at [width]: one that was at its end stays there
+  /// when that moves, as it does when the pane gets narrower or wider.
+  void _laidOutAt(double width) {
+    final last = _width;
+    _width = width;
+    if (last == null || last == width || !_nearBottom) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_nearBottom || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   void _scrollToBottom({bool force = false}) {
@@ -164,11 +222,19 @@ class _ConversationViewState extends State<ConversationView> {
       }
       // Do not yank the viewport if the user scrolled up meanwhile.
       if (!_nearBottom) return;
-      _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-      );
+      _seekingEnd = true;
+      // Over when the scroll lands, or when the user takes the transcript
+      // out from under it.
+      _scroll
+          .animateTo(
+            _scroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+          )
+          .whenComplete(() {
+            _seekingEnd = false;
+            if (mounted && _scroll.hasClients) _onScroll();
+          });
       Future<void>.delayed(const Duration(milliseconds: 240), () {
         if (!mounted ||
             !_scroll.hasClients ||
@@ -187,6 +253,8 @@ class _ConversationViewState extends State<ConversationView> {
       _hasNewBelow = false;
       _nearBottom = true;
     });
+    // Said at once: the scroll that follows may be cut short.
+    widget.place.atEnd = true;
     _scrollToBottom(force: true);
   }
 
@@ -328,26 +396,31 @@ class _ConversationViewState extends State<ConversationView> {
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    gutter > 0 ? 12 : topPadding,
-                    18 + gutter,
-                    12,
-                  ),
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  itemCount: visible.length,
-                  itemBuilder: (context, index) => ChatItemView(
-                    // No key: an entry is updated in place, and the list
-                    // only ever loses whole turns from its top.
-                    item: visible[index],
-                    controller: _task,
-                    highlighter: widget.highlighter,
-                    wide: wide,
-                    onOpenDiff: widget.onOpenDiff,
-                  ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _laidOutAt(constraints.maxWidth);
+                    return ListView.builder(
+                      controller: _scroll,
+                      padding: EdgeInsets.fromLTRB(
+                        18,
+                        gutter > 0 ? 12 : topPadding,
+                        18 + gutter,
+                        12,
+                      ),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) => ChatItemView(
+                        // No key: an entry is updated in place, and the list
+                        // only ever loses whole turns from its top.
+                        item: visible[index],
+                        controller: _task,
+                        highlighter: widget.highlighter,
+                        wide: wide,
+                        onOpenDiff: widget.onOpenDiff,
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

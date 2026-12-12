@@ -12,19 +12,27 @@ import '../views/code_highlighter.dart';
 import '../views/conversation_view.dart';
 import '../workbench_actions.dart';
 
+export '../views/conversation_view.dart' show TranscriptPlace;
+
 /// What every conversation needs besides its task: the highlighting the
-/// transcript shares, and what the user typed to a task and has not sent.
+/// transcript shares, what the user typed to a task and has not sent, and
+/// where each transcript was left.
 class TranscriptResources {
   const TranscriptResources({
     required this.highlighter,
     required this.draftFor,
+    required this.placeFor,
   });
 
   final CodeHighlighter highlighter;
   final TextEditingController Function(String taskId) draftFor;
+  final TranscriptPlace Function(String taskId) placeFor;
 }
 
 /// The conversation of [entry], following its task.
+///
+/// It can stand wherever there is room for it, one beside another: each
+/// keeps its own place, see [ConversationView].
 Widget conversationFor(
   TaskEntry entry, {
   required TranscriptResources resources,
@@ -40,6 +48,7 @@ Widget conversationFor(
     controller: controller,
     highlighter: resources.highlighter,
     input: resources.draftFor(entry.id),
+    place: resources.placeFor(entry.id),
     wide: wide,
     composer: composer,
     overlays: overlays,

@@ -89,7 +89,12 @@ List<PlatformMenu> menuBarMenus(
     onSelected: () => onEdit(intent),
   );
 
-  final toggles = items(['toggle-sidebar', 'toggle-bottom', 'toggle-aux']);
+  final toggles = items([
+    'toggle-sidebar',
+    'toggle-bottom',
+    'toggle-aux',
+    'toggle-split',
+  ]);
   final tabs = [
     for (final command in commands)
       if (command.group == WorkbenchCommandGroup.go) item(command),

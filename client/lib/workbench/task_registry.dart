@@ -123,6 +123,20 @@ class TaskRegistry extends ChangeNotifier {
     _maxHosts[agentId] = maxHosts;
   }
 
+  /// The task shown beside the one in front, when there is one. Both are in
+  /// the user's sight, so both keep their session while a task out of sight
+  /// can give one up.
+  ///
+  /// Kept by whatever arranges the tabs, see `WorkbenchController`.
+  String? besideId;
+
+  /// Notes that the user was at the task [id] now. It is the last to give up
+  /// its session.
+  void touch(String id) {
+    final entry = byId(id);
+    if (entry != null) entry.lastUsed = DateTime.now();
+  }
+
   /// Opens a task for [app] and puts it in front. It connects on its own;
   /// how that goes is in the entry's controller.
   Future<TaskEntry> open(
@@ -153,6 +167,10 @@ class TaskRegistry extends ChangeNotifier {
 
   /// Gives up the session of the task that has gone unattended longest when
   /// [app]'s agent is at its limit, so the next task can connect.
+  ///
+  /// A task in sight, in front or beside, is asked after every one out of
+  /// sight: only when none of those can give up a session does the one in
+  /// sight that was left longest.
   Future<void> makeRoomFor(MiniApp app) async {
     final agentId = agentIdOf(app);
     final live = _tasks
@@ -161,15 +179,22 @@ class TaskRegistry extends ChangeNotifier {
         .toList();
     if (live.length < maxHostsFor(agentId)) return;
     TaskEntry? oldest;
+    TaskEntry? oldestInSight;
     for (final entry in live) {
       if (!entry.controller.canSuspend) continue;
-      if (oldest == null || entry.lastUsed.isBefore(oldest.lastUsed)) {
-        oldest = entry;
+      final inSight = entry.id == _activeId || entry.id == besideId;
+      final among = inSight ? oldestInSight : oldest;
+      if (among == null || entry.lastUsed.isBefore(among.lastUsed)) {
+        if (inSight) {
+          oldestInSight = entry;
+        } else {
+          oldest = entry;
+        }
       }
     }
     // Nobody can give up a session: the bridge refuses the new task instead,
     // which that task shows with a way to retry.
-    await oldest?.controller.suspend();
+    await (oldest ?? oldestInSight)?.controller.suspend();
   }
 
   /// Puts [id] in front. A task that had given up its session gets it back.

@@ -51,6 +51,9 @@ void main() {
   final step = stepApp();
   late WorkbenchController workbench;
 
+  /// A desk; `useSideBySide` and the plan bar's tests say what fits in it.
+  const desk = Size(1440, 900);
+
   setUp(() {
     prepareWorkbenchTest();
     workbench = WorkbenchController(
@@ -74,13 +77,16 @@ void main() {
     return entry;
   }
 
-  List<WorkbenchCommand> commands({bool wide = true, bool auxAllowed = true}) =>
-      workbenchCommands(workbench, quiet(), wide: wide, auxAllowed: auxAllowed);
+  /// What a window [size] offers; a desk by default.
+  List<WorkbenchCommand> commands({Size size = desk}) =>
+      workbenchCommands(workbench, quiet(), size: size);
 
-  List<String> ids({bool wide = true, bool auxAllowed = true}) => [
-    for (final command in commands(wide: wide, auxAllowed: auxAllowed))
-      command.id,
+  List<String> ids({Size size = desk}) => [
+    for (final command in commands(size: size)) command.id,
   ];
+
+  WorkbenchCommand byId(String id, {Size size = desk}) =>
+      commands(size: size).firstWhere((command) => command.id == id);
 
   test('a desk is asked how it is laid out, a phone is not', () async {
     expect(ids(), [
@@ -95,6 +101,8 @@ void main() {
       'bottom:output',
       'bottom:changes',
       'bottom:subagents',
+      // Said, and greyed, until there is a second tab to show.
+      'toggle-split',
     ]);
 
     final entry = await open();
@@ -104,15 +112,54 @@ void main() {
       reason: 'the task in front can be closed and returned to',
     );
 
-    expect(ids(wide: false), [
+    expect(ids(size: const Size(390, 844)), [
       'new-task',
       'close-tab',
       'home',
       'tab:${entry.id}',
     ]);
-    // Too narrow for the side panel: nothing offers to show it.
-    expect(ids(auxAllowed: false), isNot(contains('toggle-aux')));
-    expect(ids(auxAllowed: false), isNot(contains('aux:plan')));
+    // Too narrow for the side panel: nothing offers to show it. Two side by
+    // side need a wider window still.
+    const narrow = Size(1100, 760);
+    expect(ids(size: narrow), isNot(contains('toggle-aux')));
+    expect(ids(size: narrow), isNot(contains('aux:plan')));
+    expect(ids(size: narrow), isNot(contains('toggle-split')));
+    expect(
+      ids(size: const Size(1300, 800)),
+      allOf(contains('toggle-aux'), isNot(contains('toggle-split'))),
+    );
+  });
+
+  test('a second tab can be shown beside the one in front', () async {
+    final first = await open();
+    await open();
+    final split = byId('toggle-split');
+    expect(split.label, 'Show beside');
+    // The task used before the one in front is what would go beside it.
+    expect(split.detail, first.title, reason: 'the palette names it');
+    expect(shortcutLabel(split.shortcut!), 'Ctrl+Alt+\\');
+    expect(byId('toggle-split').run, isNotNull);
+
+    byId('toggle-split').run!();
+    expect(workbench.splitTab, same(first));
+    expect(workbench.splitShown(desk), isTrue);
+    expect(byId('toggle-split').label, 'Stop showing beside');
+    expect(byId('toggle-split').detail, isNull);
+
+    // Beside two conversations the plan bar gives way in this width.
+    expect(ids(), isNot(contains('toggle-aux')));
+    expect(
+      ids(size: const Size(1540, 900)),
+      allOf(contains('toggle-aux'), contains('aux:plan')),
+    );
+
+    byId('toggle-split').run!();
+    expect(workbench.splitShown(desk), isFalse);
+    expect(byId('toggle-split').label, 'Show beside');
+
+    // Narrower than two, there is nothing to ask.
+    await open();
+    expect(ids(size: const Size(1300, 800)), isNot(contains('toggle-split')));
   });
 
   test('a running task can be stopped, a failed one tried again', () async {
@@ -231,6 +278,7 @@ void main() {
         'Collapse sidebar',
         'Show output and changes',
         'Hide plan and details',
+        'Show beside',
       ]);
       expect(
         [
@@ -308,8 +356,12 @@ void main() {
     await open();
     final keys = [
       for (final command in commands())
-        if (command.shortcut != null) command.shortcut!.trigger,
+        if (command.shortcut != null) command.shortcut!,
     ];
-    expect(keys.toSet().length, keys.length, reason: 'no two share a key');
+    expect(
+      keys.toSet().length,
+      keys.length,
+      reason: 'no two share a key, modifiers included',
+    );
   });
 }

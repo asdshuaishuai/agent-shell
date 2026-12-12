@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/app_strings.dart';
+import '../../ui/adaptive_layout.dart';
 import '../task_registry.dart';
 import '../workbench_actions.dart';
 import '../workbench_controller.dart';
@@ -70,10 +71,22 @@ bool get _apple =>
     defaultTargetPlatform == TargetPlatform.macOS ||
     defaultTargetPlatform == TargetPlatform.iOS;
 
+/// The alt key as it is named in words: Option on Apple's systems.
+String get altKeyName => _apple ? 'Option' : 'Alt';
+
 /// The key a command is given: Command on Apple's systems, Control
-/// elsewhere.
-SingleActivator commandKey(LogicalKeyboardKey key, {bool shift = false}) =>
-    SingleActivator(key, meta: _apple, control: !_apple, shift: shift);
+/// elsewhere; with [alt], the option key as well.
+SingleActivator commandKey(
+  LogicalKeyboardKey key, {
+  bool shift = false,
+  bool alt = false,
+}) => SingleActivator(
+  key,
+  meta: _apple,
+  control: !_apple,
+  shift: shift,
+  alt: alt,
+);
 
 /// The key that brings the tab after the one in front, or the one before it.
 SingleActivator tabKey({required bool forward}) => SingleActivator(
@@ -94,19 +107,32 @@ String shortcutLabel(SingleActivator shortcut) {
   return '${modifiers.join()}${_written(shortcut.trigger)}';
 }
 
+/// What a tab is called wherever it can be gone to: its task's title, or the
+/// name of the file whose change it shows.
+String tabTitle(WorkbenchTab tab) => switch (tab) {
+  TaskEntry() => tab.title,
+  DiffTab() => tab.file.path.split('/').last,
+};
+
 /// Every command the workbench has right now, in the order the palette lists
-/// them: what can be done to the task in front, then how the workbench is
-/// laid out (a desk only), then a way to each tab.
+/// them: what can be done to the task the user is at, then how the workbench
+/// is laid out (a desk only), then a way to each tab.
+///
+/// What fits at [size] decides what is offered: a phone is asked nothing
+/// about the layout, and beside two conversations the plan bar is not.
 List<WorkbenchCommand> workbenchCommands(
   WorkbenchController workbench,
   WorkbenchActions actions, {
-  required bool wide,
-  required bool auxAllowed,
+  required Size size,
 }) {
   final s = AppStrings.current;
-  final task = workbench.activeTask;
+  final wide = useWorkspaceSplit(size);
+  final splitShown = workbench.splitShown(size);
+  final auxAllowed = useAuxiliaryBar(size, split: splitShown);
+  final front = workbench.currentTab(size);
+  final task = workbench.currentTask(size);
   final controller = task?.controller;
-  final diff = workbench.activeDiff;
+  final diff = front is DiffTab ? front : null;
   final agent = workbench.sidebarAgent;
   final layout = workbench.layout;
   final tabs = workbench.tabs;
@@ -242,14 +268,29 @@ List<WorkbenchCommand> workbenchCommands(
             (current) => current.copyWith(bottomOpen: true, bottomPane: pane),
           ),
         ),
+      // Two side by side only fit in a wide window; the palette names what
+      // would be shown beside.
+      if (useSideBySide(size))
+        WorkbenchCommand(
+          'toggle-split',
+          s.t(splitShown ? 'workbench.splitHide' : 'workbench.splitShow'),
+          WorkbenchCommandGroup.view,
+          detail: splitShown
+              ? null
+              : switch (workbench.splitCandidate) {
+                  final beside? => tabTitle(beside),
+                  null => null,
+                },
+          shortcut: commandKey(LogicalKeyboardKey.backslash, alt: true),
+          run: splitShown || workbench.splitCandidate != null
+              ? () => workbench.toggleSplit(size)
+              : null,
+        ),
     ],
     for (final (index, tab) in tabs.indexed)
       WorkbenchCommand(
         'tab:${tab.id}',
-        switch (tab) {
-          TaskEntry() => tab.title,
-          DiffTab() => tab.file.path.split('/').last,
-        },
+        tabTitle(tab),
         WorkbenchCommandGroup.go,
         detail: switch (tab) {
           TaskEntry() => tab.controller.app.name,

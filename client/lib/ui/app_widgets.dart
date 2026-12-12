@@ -729,10 +729,14 @@ class Splitter extends StatelessWidget {
   final ValueChanged<double> onDrag;
   final VoidCallback? onReset;
 
+  /// How much room the handle takes across: more where a finger has to find
+  /// it. What lays out around it asks this, so the panels keep their share.
+  static double thicknessOf(BuildContext context) =>
+      isTouchLayout(context) ? 20.0 : 6.0;
+
   @override
   Widget build(BuildContext context) {
-    final touch = isTouchLayout(context);
-    final thickness = touch ? 20.0 : 6.0;
+    final thickness = thicknessOf(context);
     final line = hairlineColor(context);
     return MouseRegion(
       cursor: axis == Axis.vertical

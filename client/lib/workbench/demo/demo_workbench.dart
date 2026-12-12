@@ -34,6 +34,7 @@ const demoWorkbench = bool.fromEnvironment('DEMO_WORKBENCH');
 /// | `DEMO_AUX`           | `plan`, `usage`, `subagents`, `closed`         |
 /// | `DEMO_BOTTOM`        | `output`, `changes`, `subagents`, `closed`     |
 /// | `DEMO_DIFF`          | `true`: a file's change in front               |
+/// | `DEMO_SPLIT`         | `task`: one beside the one in front, `diff`: a change beside it, else none |
 /// | `DEMO_CAPTURE`       | a path: the window is written there as a PNG   |
 /// | `DEMO_CAPTURE_DELAY` | seconds before that, 7 when unset              |
 class DemoOptions {
@@ -43,6 +44,7 @@ class DemoOptions {
     this.aux = 'plan',
     this.bottom = 'output',
     this.diff = false,
+    this.split = 'off',
     this.capturePath,
     this.captureDelay = const Duration(seconds: 7),
   });
@@ -52,6 +54,9 @@ class DemoOptions {
   final String aux;
   final String bottom;
   final bool diff;
+
+  /// What is shown beside the tab in front, when the window is wide enough.
+  final String split;
   final String? capturePath;
   final Duration captureDelay;
 
@@ -62,6 +67,7 @@ class DemoOptions {
     'DEMO_AUX': String.fromEnvironment('DEMO_AUX'),
     'DEMO_BOTTOM': String.fromEnvironment('DEMO_BOTTOM'),
     'DEMO_DIFF': String.fromEnvironment('DEMO_DIFF'),
+    'DEMO_SPLIT': String.fromEnvironment('DEMO_SPLIT'),
   };
 
   ThemeMode get themeMode => dark ? ThemeMode.dark : ThemeMode.light;
@@ -90,6 +96,7 @@ class DemoOptions {
       aux: environment['DEMO_AUX'] ?? 'plan',
       bottom: environment['DEMO_BOTTOM'] ?? 'output',
       diff: environment['DEMO_DIFF'] == 'true',
+      split: environment['DEMO_SPLIT'] ?? 'off',
       capturePath: environment['DEMO_CAPTURE'],
       captureDelay: Duration(
         seconds: int.tryParse(environment['DEMO_CAPTURE_DELAY'] ?? '') ?? 7,
@@ -104,7 +111,8 @@ class DemoOptions {
 /// Three tasks are open. The one in front has finished a turn that reads,
 /// plans, edits, delegates and tests. Behind it, one waits for the user to
 /// allow a command and one is still writing. What each task then says is
-/// [DemoTurn].
+/// [DemoTurn]. Where the window is wide enough, one of them can be shown
+/// beside the one in front, see `DemoOptions.split`.
 class DemoWorkbench extends StatefulWidget {
   const DemoWorkbench({super.key, required this.options});
 
@@ -320,9 +328,13 @@ Future<void> _play(
   await front.controller.send(_askedOf(DemoTurn.rich));
   await _until(() => !front.controller.busy);
 
-  if (options.diff) {
-    final files = front.controller.workspaceSnapshot.files;
-    if (files.isNotEmpty) workbench.openDiff(front, files.first);
+  final files = front.controller.workspaceSnapshot.files;
+  if (options.diff && files.isNotEmpty) workbench.openDiff(front, files.first);
+  if (options.split == 'task') {
+    // Another agent's, still writing: two at work side by side.
+    workbench.showBeside(tasks[2]);
+  } else if (options.split == 'diff' && files.isNotEmpty) {
+    workbench.openDiff(front, files.first, beside: true);
   }
   workbench.setLayout(
     (layout) => layout.copyWith(

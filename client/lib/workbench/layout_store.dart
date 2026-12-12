@@ -20,7 +20,7 @@ class WorkbenchLayout {
     this.bottomOpen = false,
     this.bottomHeight = defaultBottomHeight,
     this.bottomPane = defaultBottomPane,
-    this.splitFraction = 0.5,
+    this.splitFraction = defaultSplitFraction,
   });
 
   static const defaultSidebarWidth = 260.0;
@@ -28,6 +28,7 @@ class WorkbenchLayout {
   static const defaultBottomHeight = 220.0;
   static const defaultAuxPane = 'plan';
   static const defaultBottomPane = 'output';
+  static const defaultSplitFraction = 0.5;
 
   /// Wide layouts only: the list of agents, workspaces and tasks.
   final bool sidebarOpen;
@@ -50,7 +51,7 @@ class WorkbenchLayout {
   static const bottomMax = 520.0;
 
   /// Where the splitter of two conversations side by side stands, as a share
-  /// of the width.
+  /// of the width the two of them take.
   final double splitFraction;
 
   WorkbenchLayout copyWith({
@@ -129,7 +130,7 @@ class WorkbenchLayout {
       bottomPane: pane('bottomPane', defaultBottomPane, bottomPanes),
       splitFraction: split is num && split.isFinite
           ? split.clamp(0.2, 0.8).toDouble()
-          : 0.5,
+          : defaultSplitFraction,
     );
   }
 

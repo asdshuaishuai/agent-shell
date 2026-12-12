@@ -221,7 +221,8 @@ void main() {
         find.descendant(
           of: find.byType(WorkbenchTabStrip),
           matching: find.byTooltip(
-            'StepCode\n${AppStrings.current.t('workbench.waitingHint')}',
+            'StepCode\n${AppStrings.current.t('workbench.waitingHint')}\n'
+            '${AppStrings.current.t('workbench.splitHint', args: {'modifier': 'Alt'})}',
           ),
         ),
         findsOneWidget,

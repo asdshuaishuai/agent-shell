@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
 import '../models/mini_app.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
+import '../ui/adaptive_layout.dart';
 import 'layout_store.dart';
 import 'recent_tasks.dart';
 import 'task_registry.dart';
@@ -17,6 +19,10 @@ export 'task_registry.dart' show DiffTab;
 /// It holds no widget. The shells read it and ask it to change; whatever
 /// needs the user's answer first (which workspace, whether to stop a running
 /// task) stays with the page.
+///
+/// One tab is in front. Where the window is wide enough, a second one is
+/// shown beside it; the pane the user was in last is the one the workbench
+/// talks about: its panels, its status line and its commands.
 class WorkbenchController extends ChangeNotifier {
   WorkbenchController({
     this.agents = const [],
@@ -71,10 +77,21 @@ class WorkbenchController extends ChangeNotifier {
 
   /// Puts [entry] in front. A task that had given up its session gets it
   /// back, and the sidebar turns to its agent.
+  ///
+  /// A task shown beside takes the place in front, and what was in front
+  /// goes beside it.
   void activateTask(TaskEntry entry) {
+    final wasInFront = activeTab;
+    if (entry.id == _splitId) _splitId = wasInFront?.id;
+    // Asked for from the tabs, the sidebar or the palette: the user is at the
+    // pane in front, whatever pane they were in.
+    _splitCurrent = false;
     _activeDiffId = null;
     showInSidebar(entry.controller.app);
     registry.activate(entry.id);
+    _tellTheRegistry();
+    // In front already, under a change: nothing else says the change gave way.
+    if (wasInFront is DiffTab && registry.active == entry) _notify();
   }
 
   /// Tasks that wait for the user.
@@ -208,6 +225,17 @@ class WorkbenchController extends ChangeNotifier {
   /// The tab in front: a change when one is shown, else the task.
   WorkbenchTab? get activeTab => activeDiff ?? activeTask;
 
+  /// The task a tab belongs to: the tab itself, or the task whose change it
+  /// shows.
+  TaskEntry? taskOf(WorkbenchTab? tab) => switch (tab) {
+    TaskEntry() => tab,
+    DiffTab() => registry.byId(tab.taskId),
+    null => null,
+  };
+
+  /// The task of the tab in front.
+  TaskEntry? get frontTask => taskOf(activeTab);
+
   /// Puts [tab] in front.
   void activateTab(WorkbenchTab tab) {
     switch (tab) {
@@ -228,29 +256,39 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   /// Shows how [task] changed [file] in a tab of its own, and puts that tab
-  /// in front. The same file is one tab, with its latest change.
-  void openDiff(TaskEntry task, WorkspaceFileChange file) {
-    for (var i = 0; i < _diffTabs.length; i++) {
-      final tab = _diffTabs[i];
-      if (tab.taskId != task.id || tab.file.path != file.path) continue;
-      _diffTabs[i] = DiffTab(id: tab.id, taskId: tab.taskId, file: file);
-      _activeDiffId = tab.id;
-      _notify();
-      return;
-    }
-    final tab = DiffTab(
-      id: 'diff-${++_diffsCreated}',
-      taskId: task.id,
-      file: file,
-    );
+  /// in front, or [beside] what is in front. The same file is one tab, with
+  /// its latest change.
+  void openDiff(
+    TaskEntry task,
+    WorkspaceFileChange file, {
+    bool beside = false,
+  }) {
+    DiffTab tab;
     // Right after its task, where the eye already is.
     var at = _diffTabs.length;
     for (var i = 0; i < _diffTabs.length; i++) {
-      if (_diffTabs[i].taskId == task.id) at = i + 1;
+      if (_diffTabs[i].taskId != task.id) continue;
+      at = i + 1;
+      if (_diffTabs[i].file.path != file.path) continue;
+      _diffTabs[i] = DiffTab(id: _diffTabs[i].id, taskId: task.id, file: file);
+      tab = _diffTabs[i];
+      if (beside) {
+        if (tab.id != _splitId) showBeside(tab);
+      } else if (_activeDiffId == tab.id) {
+        // In front already; told again, since what it shows may be newer.
+        _notify();
+      } else {
+        activateDiff(tab.id);
+      }
+      return;
     }
+    tab = DiffTab(id: 'diff-${++_diffsCreated}', taskId: task.id, file: file);
     _diffTabs.insert(at, tab);
-    _activeDiffId = tab.id;
-    _notify();
+    if (beside) {
+      showBeside(tab);
+    } else {
+      activateDiff(tab.id);
+    }
   }
 
   /// The change [tab] shows: the task's latest for that file, or what the tab
@@ -267,7 +305,12 @@ class WorkbenchController extends ChangeNotifier {
 
   void activateDiff(String id) {
     if (_activeDiffId == id) return;
+    // A change shown beside takes the place in front; what was in front goes
+    // beside it.
+    if (id == _splitId) _splitId = activeTab?.id;
+    _splitCurrent = false;
     _activeDiffId = id;
+    _tellTheRegistry();
     _notify();
   }
 
@@ -277,7 +320,157 @@ class WorkbenchController extends ChangeNotifier {
     if (index < 0) return;
     _diffTabs.removeAt(index);
     _activeDiffId = wasActive ? null : _activeDiffId;
+    _settleSplit();
     _notify();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Side by side
+
+  /// The tab shown beside the one in front, by id. It is kept while the pane
+  /// is closed, so opening it again shows the same one.
+  String? _splitId;
+  bool _splitOpen = false;
+
+  /// Whether the user was last in the pane beside.
+  bool _splitCurrent = false;
+
+  WorkbenchTab? _tabOf(String id) {
+    final entry = registry.byId(id);
+    if (entry != null) return entry;
+    for (final tab in _diffTabs) {
+      if (tab.id == id) return tab;
+    }
+    return null;
+  }
+
+  /// The tab shown beside the one in front, when there still is one.
+  WorkbenchTab? get splitTab {
+    final id = _splitId;
+    return id == null ? null : _tabOf(id);
+  }
+
+  /// Whether a tab is shown beside the one in front: one was asked for,
+  /// there still is one, and the window is wide enough for both.
+  bool splitShown(Size size) =>
+      _splitOpen && splitTab != null && useSideBySide(size);
+
+  /// What opening the pane beside shows: the conversation of a change that
+  /// is in front, else the task used before the one in front, else a change
+  /// of the task in front.
+  WorkbenchTab? get splitCandidate {
+    final front = activeTab;
+    if (front == null) return null;
+    if (front is DiffTab) return registry.byId(front.taskId);
+    TaskEntry? latest;
+    for (final entry in registry.tasks) {
+      if (entry.id == front.id) continue;
+      if (latest == null || entry.lastUsed.isAfter(latest.lastUsed)) {
+        latest = entry;
+      }
+    }
+    if (latest != null) return latest;
+    for (final tab in _diffTabs.reversed) {
+      if (tab.taskId == front.id) return tab;
+    }
+    return null;
+  }
+
+  /// The tab the user is at: the one beside, once they went into that pane,
+  /// else the one in front. What is said and done around the workbench, its
+  /// panels, its status line and its commands, is about it.
+  WorkbenchTab? currentTab(Size size) =>
+      splitShown(size) && _splitCurrent ? splitTab ?? activeTab : activeTab;
+
+  TaskEntry? currentTask(Size size) => taskOf(currentTab(size));
+
+  /// The same, as the workbench closes: the pane's width is of no account
+  /// then.
+  TaskEntry? get _taskAtHand =>
+      _splitCurrent ? taskOf(splitTab) ?? frontTask : frontTask;
+
+  /// Opens the pane beside, or closes it. Opened, it shows what was beside
+  /// last when that still can be, else [splitCandidate].
+  void toggleSplit(Size size) {
+    if (splitShown(size)) {
+      closeSplit();
+      return;
+    }
+    final last = splitTab;
+    final wanted = last != null && last.id != activeTab?.id
+        ? last
+        : splitCandidate;
+    if (wanted != null) showBeside(wanted);
+  }
+
+  /// Shows [tab] beside the one in front. Asked for the one in front, what
+  /// fits beside it goes there instead.
+  void showBeside(WorkbenchTab tab) {
+    if (tab.id == activeTab?.id) {
+      final other = splitCandidate;
+      if (other == null) return;
+      tab = other;
+    }
+    _splitId = tab.id;
+    _splitOpen = true;
+    // Asked for from the tabs or the palette: the user is at the pane in
+    // front, whatever pane they were in.
+    _splitCurrent = false;
+    final task = taskOf(tab);
+    // A task that had given up its session gets it back, as one in front does.
+    if (task != null && task.controller.suspended) {
+      unawaited(task.controller.resume());
+    }
+    _tellTheRegistry();
+    _notify();
+  }
+
+  /// Stops showing a tab beside the one in front. The pane the user is in is
+  /// the one that stays: one they were in beside takes the place in front.
+  void closeSplit() {
+    if (!_splitOpen) return;
+    final beside = splitTab;
+    if (_splitCurrent && beside != null) activateTab(beside);
+    _splitOpen = false;
+    _splitCurrent = false;
+    _tellTheRegistry();
+    _notify();
+  }
+
+  /// Puts the tab beside in front, and what was in front beside it.
+  void swapSplit() {
+    if (splitTab case final beside?) activateTab(beside);
+  }
+
+  /// The user went into the pane beside, or back to the one in front.
+  void useSplit(bool beside) {
+    if (beside == _splitCurrent || (beside && splitTab == null)) return;
+    _splitCurrent = beside;
+    final task = beside ? taskOf(splitTab) : null;
+    if (task != null) registry.touch(task.id);
+    _remember();
+    _notify();
+  }
+
+  /// Says which task is in sight beside the one in front, for which session
+  /// gives way first. A change beside is no conversation: nothing there needs
+  /// its task's session.
+  void _tellTheRegistry() {
+    registry.besideId = switch (splitTab) {
+      TaskEntry() => splitTab!.id,
+      _ => null,
+    };
+  }
+
+  /// The pane beside shows nothing once its tab is gone, or is the one in
+  /// front: then it takes the whole width.
+  void _settleSplit() {
+    final beside = splitTab;
+    if (beside != null && beside.id != activeTab?.id) return;
+    _splitId = null;
+    _splitOpen = false;
+    _splitCurrent = false;
+    registry.besideId = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -286,10 +479,10 @@ class WorkbenchController extends ChangeNotifier {
   TaskEntry? _recentTask;
   String? _recentRead;
 
-  /// Puts the task in front first among the recent tasks once it is known
-  /// where it lives, and again when what is known of it changes.
+  /// Puts the task the user was at first among the recent tasks once it is
+  /// known where it lives, and again when what is known of it changes.
   void _remember() {
-    final entry = registry.active;
+    final entry = _taskAtHand;
     if (entry == null) return;
     final selection = entry.controller.selection;
     final read = selection == null
@@ -323,6 +516,7 @@ class WorkbenchController extends ChangeNotifier {
     if (active != null && !_diffTabs.any((tab) => tab.id == active)) {
       _activeDiffId = null;
     }
+    _settleSplit();
     for (final entry in registry.tasks) {
       final connecting = entry.controller.connecting;
       if (_connecting[entry.id] == connecting) continue;
@@ -342,7 +536,7 @@ class WorkbenchController extends ChangeNotifier {
   /// Ends every task and writes the arrangement down; call once the page is
   /// gone.
   Future<void> close() async {
-    // The task in front is the one to pick up next time.
+    // The task the user was at is the one to pick up next time.
     _remember();
     await layoutStore.flush();
     await registry.closeAll();

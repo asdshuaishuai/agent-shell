@@ -4,6 +4,7 @@ import 'package:agent_shell_mvp/workbench/chrome/command_palette.dart';
 import 'package:agent_shell_mvp/workbench/chrome/sidebar.dart';
 import 'package:agent_shell_mvp/workbench/panes/output_pane.dart';
 import 'package:agent_shell_mvp/workbench/views/conversation_view.dart';
+import 'package:agent_shell_mvp/workbench/views/composer.dart';
 import 'package:agent_shell_mvp/workbench/views/file_change_view.dart';
 import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 
@@ -258,6 +259,39 @@ void main() {
     await press(tester, LogicalKeyboardKey.keyK);
     await tester.pumpAndSettle();
     expect(find.byType(CommandPalette), findsOneWidget);
+  });
+
+  testWidgets('a key shows the task used before beside, and lets it go', (
+    tester,
+  ) async {
+    await openWorkbench(tester, app: stepApp(), size: const Size(1440, 900));
+    await settle(tester);
+    await tester.tap(find.byTooltip('New task'));
+    await settle(tester);
+
+    Future<void> beside() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await beside();
+    expect(find.byType(TaskComposer), findsNWidgets(2));
+
+    // The palette offers the same, and says what it would do from here.
+    await press(tester, LogicalKeyboardKey.keyK);
+    await tester.pumpAndSettle();
+    expect(offered('Stop showing beside'), findsOneWidget);
+    expect(offered('Show beside'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await beside();
+    expect(find.byType(TaskComposer), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the key that closes acts on what is in front', (tester) async {

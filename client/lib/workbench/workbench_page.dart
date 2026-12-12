@@ -93,6 +93,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   /// What the user typed to each task and has not sent yet.
   final _drafts = <String, TextEditingController>{};
 
+  /// Where each task's transcript was left, for when it is shown again.
+  final _places = <String, TranscriptPlace>{};
+
   /// What is to be sent as soon as its task has a session.
   final _pendingPrompts = <String, String>{};
   bool _picking = false;
@@ -125,6 +128,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     _resources = TranscriptResources(
       highlighter: _highlighter,
       draftFor: _draftFor,
+      placeFor: _placeFor,
     );
     FocusManager.instance.addListener(_keepTheKeys);
     unawaited(_start());
@@ -220,6 +224,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 
   TextEditingController _draftFor(String taskId) =>
       _drafts.putIfAbsent(taskId, TextEditingController.new);
+
+  TranscriptPlace _placeFor(String taskId) =>
+      _places.putIfAbsent(taskId, TranscriptPlace.new);
 
   // ---------------------------------------------------------------------------
   // Opening tasks
@@ -443,6 +450,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
     await workbench.registry.close(entry.id);
     _drafts.remove(entry.id)?.dispose();
+    _places.remove(entry.id);
   }
 
   /// Starts the task over after it failed to connect. A task that never
@@ -510,7 +518,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   void _showSubagents() {
     final workbench = _workbench;
     if (workbench == null) return;
-    if (useAuxiliaryBar(MediaQuery.sizeOf(context))) {
+    final size = MediaQuery.sizeOf(context);
+    // Beside two conversations the plan bar has given way: the panel under
+    // them takes its turn.
+    if (useAuxiliaryBar(size, split: workbench.splitShown(size))) {
       workbench.setLayout(
         (layout) => layout.copyWith(auxOpen: true, auxPane: 'subagents'),
       );
@@ -521,11 +532,16 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
   }
 
+  /// Shows what the task the user is at has left of its context: in the bar
+  /// beside the conversation, or on its own where there is none.
   void _showUsage() {
-    final controller = _workbench?.activeTask?.controller;
+    final workbench = _workbench;
+    if (workbench == null) return;
+    final size = MediaQuery.sizeOf(context);
+    final controller = workbench.currentTask(size)?.controller;
     if (controller == null) return;
-    if (useAuxiliaryBar(MediaQuery.sizeOf(context))) {
-      _workbench!.setLayout(
+    if (useAuxiliaryBar(size, split: workbench.splitShown(size))) {
+      workbench.setLayout(
         (layout) => layout.copyWith(auxOpen: true, auxPane: 'usage'),
       );
       return;
@@ -595,14 +611,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 
-  /// What a key, the palette or the menu bar can make the workbench do now.
+  /// What a key, the palette or the menu bar can make the workbench do now,
+  /// in a window of [size].
   List<WorkbenchCommand> _commands(WorkbenchController workbench, Size size) =>
-      workbenchCommands(
-        workbench,
-        _actions,
-        wide: useWorkspaceSplit(size),
-        auxAllowed: useAuxiliaryBar(size),
-      );
+      workbenchCommands(workbench, _actions, size: size);
 
   /// Running a turn, or waiting for the user: what leaving or closing would
   /// cut short.
