@@ -56,6 +56,7 @@ Widget conversationFor(
     onUpdateToken: () => unawaited(actions.updateToken(entry)),
     onOpenSubagent: (subagent) => actions.showSubagent(entry, subagent),
     onShowAllSubagents: () => actions.showAllSubagents(entry),
+    onShowSettings: () => actions.showSettings(entry),
     onOpenDiff: onOpenDiff,
   );
 }

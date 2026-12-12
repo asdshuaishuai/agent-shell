@@ -30,6 +30,7 @@ import 'shell/task_view.dart';
 import 'shell/wide_workbench_shell.dart';
 import 'task_registry.dart';
 import 'views/code_highlighter.dart';
+import 'views/task_settings_view.dart' show showTaskSettingsSheet;
 import 'workbench_actions.dart';
 import 'workbench_controller.dart';
 
@@ -128,6 +129,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       showSubagent: _showSubagent,
       showAllSubagents: _showAllSubagents,
       showUsage: _showUsage,
+      showSettings: _showSettings,
       showPalette: _showPalette,
       showWaiting: _showWaiting,
       goHome: () => unawaited(_leave(home: true)),
@@ -572,6 +574,21 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         thoughtTokens: controller.turnThought,
       ),
     );
+  }
+
+  /// Shows the model and settings of [entry]: in the bar beside the
+  /// conversation, or on their own where there is none.
+  void _showSettings(TaskEntry entry) {
+    final workbench = _workbench;
+    if (workbench == null) return;
+    final size = MediaQuery.sizeOf(context);
+    if (useAuxiliaryBar(size, split: workbench.splitShown(size))) {
+      workbench.setLayout(
+        (layout) => layout.copyWith(auxOpen: true, auxPane: 'model'),
+      );
+      return;
+    }
+    unawaited(showTaskSettingsSheet(context, entry.controller));
   }
 
   void _showWaiting() {

@@ -21,11 +21,13 @@ import '../panes/changes_pane.dart';
 import '../panes/files_pane.dart';
 import '../panes/output_pane.dart';
 import '../panes/plan_pane.dart';
+import '../panes/settings_pane.dart';
 import '../panes/subagents_pane.dart';
 import '../panes/usage_pane.dart';
 import '../task_registry.dart';
 import '../views/file_change_view.dart';
 import '../views/file_view.dart';
+import '../views/task_settings_view.dart' show hasSettings, modelLabel;
 import '../workbench_actions.dart';
 import '../workbench_controller.dart';
 import '../workspace_change.dart';
@@ -37,8 +39,8 @@ import 'task_view.dart';
 /// workspace at hand; the sidebar shows the workspaces and tasks of the agent
 /// picked there, or those files as a tree; the main area holds a tab per task,
 /// a task's change or file, with
-/// the task's output, changes and subagents under it and its plan, usage and
-/// subagent details beside it. In a wide window a second tab is shown beside
+/// the task's output, changes and subagents under it and its plan, usage,
+/// subagent details and settings beside it. In a wide window a second tab is shown beside
 /// the one in front. Every edge between them can be dragged, and where it is
 /// left is remembered.
 class WideWorkbenchShell extends StatelessWidget {
@@ -518,8 +520,21 @@ class WideWorkbenchShell extends StatelessWidget {
                               onClose: () => w.setLayout(
                                 (current) => current.copyWith(auxOpen: false),
                               ),
+                              // Beside the tabs, not one of them: four named
+                              // tabs would not fit the bar.
+                              settingsShown: layout.auxPane == 'model',
+                              onSettings: () => w.setLayout(
+                                (current) => current.copyWith(
+                                  auxOpen: true,
+                                  auxPane: 'model',
+                                ),
+                              ),
                             ),
                             child: switch (layout.auxPane) {
+                              'model' =>
+                                controller == null
+                                    ? const SizedBox.shrink()
+                                    : SettingsPane(controller: controller),
                               'usage' =>
                                 controller == null
                                     ? const SizedBox.shrink()
@@ -543,11 +558,15 @@ class WideWorkbenchShell extends StatelessWidget {
                     state: tabStateOf(controller),
                     agentName: controller.app.name,
                     workspace: taskLocation(controller),
+                    model: modelLabel(controller.settings),
                     contextLeft: usage == null || usage.size <= 0
                         ? null
                         : (usage.size - usage.used).clamp(0, usage.size),
                     waiting: w.waiting,
                     onUsage: actions.showUsage,
+                    onModel: task != null && hasSettings(controller.settings)
+                        ? () => actions.showSettings(task)
+                        : null,
                     onWaiting: actions.showWaiting,
                   ),
               ],
@@ -892,12 +911,21 @@ class _PanelHeader extends StatelessWidget {
     required this.selectedId,
     required this.onSelected,
     required this.onClose,
+    this.onSettings,
+    this.settingsShown = false,
   });
 
   final List<PanelTab> tabs;
   final String selectedId;
   final ValueChanged<String> onSelected;
   final VoidCallback onClose;
+
+  /// Shows the model and settings of the task in the panel. Null for a panel
+  /// that has none to show, as the one under the conversation.
+  final VoidCallback? onSettings;
+
+  /// Drawn as on while the settings are what the panel shows.
+  final bool settingsShown;
 
   @override
   Widget build(BuildContext context) {
@@ -911,6 +939,13 @@ class _PanelHeader extends StatelessWidget {
             height: 32,
           ),
         ),
+        if (onSettings case final onSettings?)
+          _StripButton(
+            icon: Icons.tune_rounded,
+            tooltip: AppStrings.current.t('workbench.settingsTitle'),
+            selected: settingsShown,
+            onPressed: onSettings,
+          ),
         _StripButton(
           icon: Icons.close_rounded,
           tooltip: AppStrings.current.t('workbench.closePanel'),

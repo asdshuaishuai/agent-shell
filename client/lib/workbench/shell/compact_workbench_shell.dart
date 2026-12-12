@@ -21,6 +21,7 @@ import '../panes/subagents_pane.dart';
 import '../task_controller.dart';
 import '../task_registry.dart';
 import '../views/composer.dart';
+import '../views/task_settings_view.dart' show hasSettings;
 import '../views/file_change_view.dart';
 import '../views/file_view.dart';
 import '../workbench_actions.dart';
@@ -186,6 +187,10 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                     ? null
                     : () => widget.actions.newTask(agent),
                 onUsage: widget.actions.showUsage,
+                onSettings:
+                    task != null && hasSettings(task.controller.settings)
+                    ? () => widget.actions.showSettings(task)
+                    : null,
                 onHome: widget.actions.goHome,
               ),
               Expanded(
@@ -262,6 +267,9 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                   controller: task.controller,
                   input: widget.resources.draftFor(task.id),
                   compact: MediaQuery.sizeOf(context).height < 700,
+                  // The settings open on their own here: there is no bar
+                  // beside the conversation to show them in.
+                  onSettings: () => widget.actions.showSettings(task),
                 ),
             ],
           ),
@@ -565,6 +573,7 @@ class _TaskBar extends StatelessWidget {
     required this.onStop,
     required this.onNewTask,
     required this.onUsage,
+    required this.onSettings,
     required this.onHome,
   });
 
@@ -574,6 +583,9 @@ class _TaskBar extends StatelessWidget {
   final VoidCallback? onStop;
   final VoidCallback? onNewTask;
   final VoidCallback onUsage;
+
+  /// Shows the model and settings of the task; null while it has none.
+  final VoidCallback? onSettings;
   final VoidCallback onHome;
 
   @override
@@ -662,6 +674,7 @@ class _TaskBar extends StatelessWidget {
               tooltip: s.t('common.more'),
               onSelected: (picked) {
                 if (picked == 'new') onNewTask?.call();
+                if (picked == 'settings') onSettings?.call();
                 if (picked == 'usage') onUsage();
                 if (picked == 'home') onHome();
               },
@@ -670,6 +683,11 @@ class _TaskBar extends StatelessWidget {
                   value: 'new',
                   child: Text(s.t('sidebar.newTask')),
                 ),
+                if (onSettings != null)
+                  PopupMenuItem(
+                    value: 'settings',
+                    child: Text(s.t('workbench.settingsTitle')),
+                  ),
                 PopupMenuItem(value: 'usage', child: Text(s.t('usage.title'))),
                 PopupMenuItem(
                   value: 'home',

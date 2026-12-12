@@ -42,7 +42,8 @@ class WorkbenchLayout {
   final String sidebarView;
   static const defaultSidebarView = 'tasks';
 
-  /// Wide layouts only: plan, usage or the details of one subagent.
+  /// Wide layouts only: plan, usage, the model and settings of the task, or
+  /// the details of one subagent.
   final bool auxOpen;
   final double auxWidth;
   final String auxPane;
@@ -148,7 +149,7 @@ class WorkbenchLayout {
   static const sidebarViews = {'tasks', 'files'};
 
   /// The auxiliary bar shows one of these.
-  static const auxPanes = {'plan', 'usage', 'subagents'};
+  static const auxPanes = {'plan', 'usage', 'model', 'subagents'};
 
   /// The bottom panel shows one of these.
   static const bottomPanes = {'output', 'changes', 'subagents'};

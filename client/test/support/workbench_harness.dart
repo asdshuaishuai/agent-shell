@@ -1,9 +1,11 @@
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/models/mini_app.dart';
+import 'package:agent_shell_mvp/services/agent_models.dart';
 import 'package:agent_shell_mvp/services/agent_workspaces.dart';
 import 'package:agent_shell_mvp/services/bridge_credentials.dart';
 import 'package:agent_shell_mvp/services/secure_store.dart';
 import 'package:agent_shell_mvp/ui/app_theme.dart';
+import 'package:agent_shell_mvp/workbench/workbench_actions.dart';
 import 'package:agent_shell_mvp/workbench/layout_store.dart';
 import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:flutter/material.dart';
@@ -31,7 +33,26 @@ void prepareWorkbenchTest() {
   WorkbenchPage.debugLayoutStore = LayoutStore.inMemory();
 }
 
+/// The page's part, doing nothing: for tests of what calls it.
+WorkbenchActions quietActions() => WorkbenchActions(
+  newTask: (_) async {},
+  pickWorkspace: (_) async {},
+  select: (_, _) async {},
+  openTask: (_) {},
+  closeTask: (_) async {},
+  retry: (_) async {},
+  updateToken: (_) async {},
+  showSubagent: (_, _) {},
+  showAllSubagents: (_) {},
+  showUsage: () {},
+  showSettings: (_) {},
+  showPalette: () {},
+  showWaiting: () {},
+  goHome: () {},
+);
+
 void endWorkbenchTest() {
+  AgentModelClient.debugFetch = null;
   secureStoreForTesting = null;
   BridgeCredentials.debugTokenFile = null;
   WorkbenchPage.debugSessionFactory = null;

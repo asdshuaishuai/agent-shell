@@ -4,7 +4,6 @@ import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/workbench/chrome/commands.dart';
 import 'package:agent_shell_mvp/workbench/chrome/menu_bar.dart';
 import 'package:agent_shell_mvp/workbench/task_registry.dart';
-import 'package:agent_shell_mvp/workbench/workbench_actions.dart';
 import 'package:agent_shell_mvp/workbench/workbench_controller.dart';
 import 'package:agent_shell_mvp/workbench/workspace_change.dart';
 import 'package:flutter/foundation.dart';
@@ -25,23 +24,6 @@ Future<void> until(bool Function() condition) async {
   }
   expect(condition(), isTrue, reason: 'the condition was not reached in time');
 }
-
-/// The page's part, doing nothing: the commands are what is under test.
-WorkbenchActions quiet() => WorkbenchActions(
-  newTask: (_) async {},
-  pickWorkspace: (_) async {},
-  select: (_, _) async {},
-  openTask: (_) {},
-  closeTask: (_) async {},
-  retry: (_) async {},
-  updateToken: (_) async {},
-  showSubagent: (_, _) {},
-  showAllSubagents: (_) {},
-  showUsage: () {},
-  showPalette: () {},
-  showWaiting: () {},
-  goHome: () {},
-);
 
 /// One list feeds the keys, the palette and the menu bar: what the workbench
 /// offers depends on what is open and on which layout is drawn.
@@ -79,7 +61,7 @@ void main() {
 
   /// What a window [size] offers; a desk by default.
   List<WorkbenchCommand> commands({Size size = desk}) =>
-      workbenchCommands(workbench, quiet(), size: size);
+      workbenchCommands(workbench, quietActions(), size: size);
 
   List<String> ids({Size size = desk}) => [
     for (final command in commands(size: size)) command.id,

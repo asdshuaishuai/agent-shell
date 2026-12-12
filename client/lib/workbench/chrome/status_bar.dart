@@ -7,16 +7,18 @@ import '../../ui/app_widgets.dart';
 import 'tab_state.dart';
 
 /// The line under the workbench: how the task in front is doing, what it has
-/// left of its context, and where it is working.
+/// left of its context, where it is working, and on which model.
 class WorkbenchStatusBar extends StatelessWidget {
   const WorkbenchStatusBar({
     super.key,
     required this.state,
     required this.agentName,
     this.workspace,
+    this.model,
     this.contextLeft,
     this.waiting = 0,
     this.onUsage,
+    this.onModel,
     this.onWaiting,
   });
 
@@ -29,12 +31,19 @@ class WorkbenchStatusBar extends StatelessWidget {
   /// has such a thing.
   final String? workspace;
 
+  /// The model the task runs on, as the agent names it; null while the agent
+  /// has not said, or has none to choose.
+  final String? model;
+
   /// Tokens left of the agent's context, once the agent has said.
   final int? contextLeft;
 
   /// Tasks that wait for the user, the one in front included.
   final int waiting;
   final VoidCallback? onUsage;
+
+  /// Opens the model and settings of the task.
+  final VoidCallback? onModel;
   final VoidCallback? onWaiting;
 
   @override
@@ -72,7 +81,9 @@ class WorkbenchStatusBar extends StatelessWidget {
           // How the task is doing is said whole. What it has left of its
           // context needs room for itself and for where the task works;
           // where it works gives way first, and is what is let go of last.
+          // The model needs room for itself and both of those.
           final withContext = contextLeft != null && room >= 520;
+          final withModel = model != null && room >= 680;
           return Row(
             children: [
               _StatusItem(
@@ -131,6 +142,35 @@ class WorkbenchStatusBar extends StatelessWidget {
                         ),
                       ),
                     if (workspace != null) const SizedBox(width: 10),
+                    if (withModel) ...[
+                      _StatusItem(
+                        onTap: onModel,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.memory_rounded,
+                              size: 12,
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.55,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              model!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style?.copyWith(
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.75,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     item(
                       agentName,
                       color: theme.colorScheme.onSurface.withValues(

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../l10n/app_strings.dart';
 import '../../ui/adaptive_layout.dart';
 import '../task_registry.dart';
+import '../views/task_settings_view.dart' show hasSettings, modelLabel;
 import '../workbench_actions.dart';
 import '../workbench_controller.dart';
 
@@ -170,6 +171,15 @@ List<WorkbenchCommand> workbenchCommands(
         s.t('workbench.cmdStop'),
         WorkbenchCommandGroup.task,
         run: () => unawaited(controller.stop()),
+      ),
+    if (task != null && hasSettings(controller!.settings))
+      WorkbenchCommand(
+        'task-settings',
+        s.t('workbench.settingsTitle'),
+        WorkbenchCommandGroup.task,
+        // The model in effect, which is what is changed there most.
+        detail: modelLabel(controller.settings),
+        run: () => actions.showSettings(task),
       ),
     if (task != null && controller!.error != null) ...[
       WorkbenchCommand(

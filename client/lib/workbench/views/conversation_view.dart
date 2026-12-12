@@ -57,6 +57,7 @@ class ConversationView extends StatefulWidget {
     this.onUpdateToken,
     this.onOpenSubagent,
     this.onShowAllSubagents,
+    this.onShowSettings,
     this.onOpenDiff,
   });
 
@@ -90,6 +91,10 @@ class ConversationView extends StatefulWidget {
 
   /// Asks for the subagents the rail folded into its "+N" chip.
   final VoidCallback? onShowAllSubagents;
+
+  /// Asks for the model and settings of the task, which the composer says a
+  /// word of; null where there is nowhere to show them.
+  final VoidCallback? onShowSettings;
 
   /// Asks to show how the task changed the file at a path, in a tab.
   final ValueChanged<String>? onOpenDiff;
@@ -279,7 +284,11 @@ class _ConversationViewState extends State<ConversationView> {
       children: [
         Expanded(child: body),
         if (widget.composer)
-          TaskComposer(controller: _task, input: widget.input),
+          TaskComposer(
+            controller: _task,
+            input: widget.input,
+            onSettings: widget.onShowSettings,
+          ),
       ],
     );
   }

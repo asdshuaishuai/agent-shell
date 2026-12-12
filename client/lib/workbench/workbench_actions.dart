@@ -19,6 +19,7 @@ class WorkbenchActions {
     required this.showSubagent,
     required this.showAllSubagents,
     required this.showUsage,
+    required this.showSettings,
     required this.showPalette,
     required this.showWaiting,
     required this.goHome,
@@ -47,6 +48,10 @@ class WorkbenchActions {
   final void Function(TaskEntry entry, SubagentInfo subagent) showSubagent;
   final void Function(TaskEntry entry) showAllSubagents;
   final VoidCallback showUsage;
+
+  /// Shows the model and settings of the task: in the bar beside the
+  /// conversation, or on their own where there is none.
+  final void Function(TaskEntry entry) showSettings;
 
   /// Opens the palette over the workbench.
   final VoidCallback showPalette;

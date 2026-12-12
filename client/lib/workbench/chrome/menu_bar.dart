@@ -197,7 +197,7 @@ List<PlatformMenu> menuBarMenus(
     PlatformMenu(
       label: s.t('workbench.menuTask'),
       menus: [
-        ...items(['stop', 'retry', 'update-token']),
+        ...items(['stop', 'task-settings', 'retry', 'update-token']),
         // Getting around the tabs is always there, greyed with a single tab.
         for (final forward in [true, false])
           if (of[forward ? 'next-tab' : 'previous-tab'] case final command?)
