@@ -151,7 +151,7 @@ class _ChatItemViewState extends State<ChatItemView> {
               color: theme.colorScheme.outline.withValues(alpha: 0.7),
             ),
           ),
-          child: agentMarkdown(item.text, widget.highlighter),
+          child: agentMarkdown(item.text, widget.highlighter.around(context)),
         ),
       ),
     );
@@ -183,7 +183,10 @@ class _ChatItemViewState extends State<ChatItemView> {
             children: [
               Align(
                 alignment: Alignment.centerLeft,
-                child: agentMarkdown(item.text, widget.highlighter),
+                child: agentMarkdown(
+                  item.text,
+                  widget.highlighter.around(context),
+                ),
               ),
             ],
           ),
@@ -308,7 +311,10 @@ class _ChatItemViewState extends State<ChatItemView> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: agentMarkdown(text, widget.highlighter),
+                          child: agentMarkdown(
+                            text,
+                            widget.highlighter.around(context),
+                          ),
                         ),
                       ),
                     for (final diff in visibleDiffs)
@@ -388,7 +394,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Align(
       alignment: Alignment.centerLeft,
-      child: agentMarkdown(item.text, widget.highlighter),
+      child: agentMarkdown(item.text, widget.highlighter.around(context)),
     ),
   );
 
@@ -413,7 +419,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
             fontStyle: FontStyle.italic,
           ),
-          child: agentMarkdown(item.text, widget.highlighter),
+          child: agentMarkdown(item.text, widget.highlighter.around(context)),
         ),
       ],
     );
@@ -440,7 +446,7 @@ class _ChatItemViewState extends State<ChatItemView> {
       for (final text in item.toolTexts)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: agentMarkdown(text, widget.highlighter),
+          child: agentMarkdown(text, widget.highlighter.around(context)),
         ),
       for (final image in item.images)
         Padding(

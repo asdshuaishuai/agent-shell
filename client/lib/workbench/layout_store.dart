@@ -14,6 +14,7 @@ class WorkbenchLayout {
   const WorkbenchLayout({
     this.sidebarOpen = true,
     this.sidebarWidth = defaultSidebarWidth,
+    this.sidebarView = defaultSidebarView,
     this.auxOpen = true,
     this.auxWidth = defaultAuxWidth,
     this.auxPane = defaultAuxPane,
@@ -30,11 +31,16 @@ class WorkbenchLayout {
   static const defaultBottomPane = 'output';
   static const defaultSplitFraction = 0.5;
 
-  /// Wide layouts only: the list of agents, workspaces and tasks.
+  /// Wide layouts only: the sidebar beside the agents.
   final bool sidebarOpen;
   final double sidebarWidth;
   static const sidebarMin = 200.0;
   static const sidebarMax = 440.0;
+
+  /// What the sidebar shows: the tasks of an agent, or the files of the
+  /// workspace at hand.
+  final String sidebarView;
+  static const defaultSidebarView = 'tasks';
 
   /// Wide layouts only: plan, usage or the details of one subagent.
   final bool auxOpen;
@@ -57,6 +63,7 @@ class WorkbenchLayout {
   WorkbenchLayout copyWith({
     bool? sidebarOpen,
     double? sidebarWidth,
+    String? sidebarView,
     bool? auxOpen,
     double? auxWidth,
     String? auxPane,
@@ -67,6 +74,7 @@ class WorkbenchLayout {
   }) => WorkbenchLayout(
     sidebarOpen: sidebarOpen ?? this.sidebarOpen,
     sidebarWidth: sidebarWidth ?? this.sidebarWidth,
+    sidebarView: sidebarView ?? this.sidebarView,
     auxOpen: auxOpen ?? this.auxOpen,
     auxWidth: auxWidth ?? this.auxWidth,
     auxPane: auxPane ?? this.auxPane,
@@ -79,6 +87,7 @@ class WorkbenchLayout {
   Map<String, Object> toJson() => {
     'sidebarOpen': sidebarOpen,
     'sidebarWidth': sidebarWidth,
+    'sidebarView': sidebarView,
     'auxOpen': auxOpen,
     'auxWidth': auxWidth,
     'auxPane': auxPane,
@@ -117,6 +126,7 @@ class WorkbenchLayout {
       ),
       auxOpen: json['auxOpen'] is bool ? json['auxOpen'] as bool : true,
       auxWidth: size('auxWidth', defaultAuxWidth, auxMin, auxMax),
+      sidebarView: pane('sidebarView', defaultSidebarView, sidebarViews),
       auxPane: pane('auxPane', defaultAuxPane, auxPanes),
       bottomOpen: json['bottomOpen'] is bool
           ? json['bottomOpen'] as bool
@@ -134,8 +144,11 @@ class WorkbenchLayout {
     );
   }
 
+  /// The sidebar shows one of these.
+  static const sidebarViews = {'tasks', 'files'};
+
   /// The auxiliary bar shows one of these.
-  static const auxPanes = {'plan', 'usage', 'subagents', 'files'};
+  static const auxPanes = {'plan', 'usage', 'subagents'};
 
   /// The bottom panel shows one of these.
   static const bottomPanes = {'output', 'changes', 'subagents'};
@@ -145,6 +158,7 @@ class WorkbenchLayout {
       other is WorkbenchLayout &&
       other.sidebarOpen == sidebarOpen &&
       other.sidebarWidth == sidebarWidth &&
+      other.sidebarView == sidebarView &&
       other.auxOpen == auxOpen &&
       other.auxWidth == auxWidth &&
       other.auxPane == auxPane &&
@@ -157,6 +171,7 @@ class WorkbenchLayout {
   int get hashCode => Object.hash(
     sidebarOpen,
     sidebarWidth,
+    sidebarView,
     auxOpen,
     auxWidth,
     auxPane,

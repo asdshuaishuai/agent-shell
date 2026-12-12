@@ -11,8 +11,9 @@ import 'layout_store.dart';
 import 'recent_tasks.dart';
 import 'task_registry.dart';
 import 'workspace_change.dart';
+import 'workspace_files.dart';
 
-export 'task_registry.dart' show DiffTab;
+export 'task_registry.dart' show DiffTab, FileTab;
 
 /// What the workbench has open and how it is arranged.
 ///
@@ -23,16 +24,22 @@ export 'task_registry.dart' show DiffTab;
 /// One tab is in front. Where the window is wide enough, a second one is
 /// shown beside it; the pane the user was in last is the one the workbench
 /// talks about: its panels, its status line and its commands.
+///
+/// Beside the tabs of tasks there are tabs that belong to a task: a change it
+/// made to a file, or a file of its workspace as it is on disk.
 class WorkbenchController extends ChangeNotifier {
   WorkbenchController({
     this.agents = const [],
     TaskRegistry? registry,
     LayoutStore? layoutStore,
     RecentTasksStore? recentStore,
+    WorkspaceFilesStore? filesStore,
   }) : registry = registry ?? TaskRegistry(),
        layoutStore = layoutStore ?? LayoutStore.inMemory(),
-       recentStore = recentStore ?? RecentTasksStore.inMemory() {
+       recentStore = recentStore ?? RecentTasksStore.inMemory(),
+       files = filesStore ?? WorkspaceFilesStore() {
     _ownsRecent = recentStore == null;
+    _ownsFiles = filesStore == null;
     this.registry.addListener(_onRegistryChanged);
     this.layoutStore.addListener(_notify);
   }
@@ -45,8 +52,13 @@ class WorkbenchController extends ChangeNotifier {
   /// The tasks the user had in front of them, as the start page lists them.
   final RecentTasksStore recentStore;
 
-  /// Whether [recentStore] was made here, and is this one's to let go of.
+  /// The files of the workspaces in view, as far as they were read.
+  final WorkspaceFilesStore files;
+
+  /// Whether [recentStore] and [files] were made here, and are this one's to
+  /// let go of.
   late bool _ownsRecent;
+  late bool _ownsFiles;
 
   bool _disposed = false;
 
@@ -86,12 +98,20 @@ class WorkbenchController extends ChangeNotifier {
     // Asked for from the tabs, the sidebar or the palette: the user is at the
     // pane in front, whatever pane they were in.
     _splitCurrent = false;
-    _activeDiffId = null;
+    _activeTaskTabId = null;
     showInSidebar(entry.controller.app);
     registry.activate(entry.id);
     _tellTheRegistry();
     // In front already, under a change: nothing else says the change gave way.
-    if (wasInFront is DiffTab && registry.active == entry) _notify();
+    if (wasInFront is TaskTab && registry.active == entry) _notify();
+  }
+
+  /// The workspace [task] works in, when it is known: where its files are
+  /// read from.
+  WorkspaceFolder? folderOf(TaskEntry task) {
+    final cwd = task.controller.selection?.cwd;
+    if (cwd == null || cwd.isEmpty) return null;
+    return WorkspaceFolder(app: task.controller.app, cwd: cwd);
   }
 
   /// Tasks that wait for the user.
@@ -140,12 +160,32 @@ class WorkbenchController extends ChangeNotifier {
         (agents.isEmpty ? null : agents.first);
   }
 
+  /// Whether the sidebar shows the files of the workspace at hand, rather
+  /// than an agent's tasks.
+  bool get filesInSidebar => layout.sidebarView == 'files';
+
   /// Shows the workspaces and tasks of [app] in the sidebar.
   void showInSidebar(MiniApp app) {
     if (_sidebarAgentId == app.id) return;
     _sidebarAgentId = app.id;
     _notify();
   }
+
+  /// Asks for the tasks of [app] in the sidebar, where it was showing the
+  /// files of a workspace. Putting a task in front does not: the files stay
+  /// where the user left them.
+  void showTasksInSidebar(MiniApp app) {
+    showInSidebar(app);
+    if (filesInSidebar) {
+      setLayout((current) => current.copyWith(sidebarView: 'tasks'));
+    }
+  }
+
+  /// Shows the files of the workspace at hand in the sidebar, and the sidebar
+  /// with them.
+  void showFilesInSidebar() => setLayout(
+    (current) => current.copyWith(sidebarOpen: true, sidebarView: 'files'),
+  );
 
   // ---------------------------------------------------------------------------
   // What the agents remember
@@ -205,31 +245,54 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Diff tabs
+  // Tabs of a task
 
-  final List<DiffTab> _diffTabs = [];
-  String? _activeDiffId;
+  /// The changes and the files opened from the tasks, as they were opened.
+  final List<TaskTab> _taskTabs = [];
+  String? _activeTaskTabId;
   int _diffsCreated = 0;
+  int _filesCreated = 0;
 
-  List<DiffTab> get diffTabs => List.unmodifiable(_diffTabs);
+  /// The changes opened from the tasks.
+  List<DiffTab> get diffTabs => List.unmodifiable([
+    for (final tab in _taskTabs)
+      if (tab is DiffTab) tab,
+  ]);
 
-  /// The tabs in their order: each task, then the changes opened from it.
+  /// The tabs in their order: each task, then the tabs opened from it.
   List<WorkbenchTab> get tabs => [
     for (final entry in registry.tasks) ...[
       entry,
-      for (final tab in _diffTabs)
+      for (final tab in _taskTabs)
         if (tab.taskId == entry.id) tab,
     ],
   ];
 
-  /// The tab in front: a change when one is shown, else the task.
-  WorkbenchTab? get activeTab => activeDiff ?? activeTask;
+  /// The tab in front: a task's change or file when one is shown, else the
+  /// task.
+  WorkbenchTab? get activeTab => activeTaskTab ?? activeTask;
 
-  /// The task a tab belongs to: the tab itself, or the task whose change it
-  /// shows.
+  /// The task's change or file in front, when one is.
+  TaskTab? get activeTaskTab {
+    final id = _activeTaskTabId;
+    if (id == null) return null;
+    for (final tab in _taskTabs) {
+      if (tab.id == id) return tab;
+    }
+    return null;
+  }
+
+  /// The change in front, when one is.
+  DiffTab? get activeDiff {
+    final tab = activeTaskTab;
+    return tab is DiffTab ? tab : null;
+  }
+
+  /// The task a tab belongs to: the tab itself, or the task whose change or
+  /// file it shows.
   TaskEntry? taskOf(WorkbenchTab? tab) => switch (tab) {
     TaskEntry() => tab,
-    DiffTab() => registry.byId(tab.taskId),
+    TaskTab() => registry.byId(tab.taskId),
     null => null,
   };
 
@@ -241,18 +304,9 @@ class WorkbenchController extends ChangeNotifier {
     switch (tab) {
       case TaskEntry():
         activateTask(tab);
-      case DiffTab():
-        activateDiff(tab.id);
+      case TaskTab():
+        _activate(tab);
     }
-  }
-
-  DiffTab? get activeDiff {
-    final id = _activeDiffId;
-    if (id == null) return null;
-    for (final tab in _diffTabs) {
-      if (tab.id == id) return tab;
-    }
-    return null;
   }
 
   /// Shows how [task] changed [file] in a tab of its own, and puts that tab
@@ -262,32 +316,53 @@ class WorkbenchController extends ChangeNotifier {
     TaskEntry task,
     WorkspaceFileChange file, {
     bool beside = false,
-  }) {
-    DiffTab tab;
-    // Right after its task, where the eye already is.
-    var at = _diffTabs.length;
-    for (var i = 0; i < _diffTabs.length; i++) {
-      if (_diffTabs[i].taskId != task.id) continue;
-      at = i + 1;
-      if (_diffTabs[i].file.path != file.path) continue;
-      _diffTabs[i] = DiffTab(id: _diffTabs[i].id, taskId: task.id, file: file);
-      tab = _diffTabs[i];
-      if (beside) {
-        if (tab.id != _splitId) showBeside(tab);
-      } else if (_activeDiffId == tab.id) {
-        // In front already; told again, since what it shows may be newer.
-        _notify();
-      } else {
-        activateDiff(tab.id);
-      }
-      return;
-    }
-    tab = DiffTab(id: 'diff-${++_diffsCreated}', taskId: task.id, file: file);
-    _diffTabs.insert(at, tab);
-    if (beside) {
-      showBeside(tab);
+  }) => _open(
+    DiffTab(id: 'diff-${++_diffsCreated}', taskId: task.id, file: file),
+    beside: beside,
+  );
+
+  /// Shows the file at [path] of [task]'s workspace in a tab of its own, as
+  /// it is on disk, and puts that tab in front, or [beside] what is in
+  /// front. The same file of a task is one tab.
+  void openFile(TaskEntry task, String path, {bool beside = false}) => _open(
+    FileTab(id: 'file-${++_filesCreated}', taskId: task.id, path: path),
+    beside: beside,
+  );
+
+  void _open(TaskTab tab, {required bool beside}) {
+    // A change and the file it is a change to are two tabs.
+    final index = _taskTabs.indexWhere(
+      (other) =>
+          other.runtimeType == tab.runtimeType &&
+          other.taskId == tab.taskId &&
+          other.path == tab.path,
+    );
+    if (index < 0) {
+      // Right after its task's, where the eye already is.
+      final last = _taskTabs.lastIndexWhere(
+        (other) => other.taskId == tab.taskId,
+      );
+      _taskTabs.insert(last < 0 ? _taskTabs.length : last + 1, tab);
     } else {
-      activateDiff(tab.id);
+      // Opened already: a change shows its latest, a file is the file it was.
+      final known = _taskTabs[index];
+      tab = switch ((known, tab)) {
+        (DiffTab old, DiffTab fresh) => DiffTab(
+          id: old.id,
+          taskId: old.taskId,
+          file: fresh.file,
+        ),
+        _ => known,
+      };
+      _taskTabs[index] = tab;
+    }
+    if (beside) {
+      if (tab.id != _splitId) showBeside(tab);
+    } else if (_activeTaskTabId == tab.id) {
+      // In front already; told again, since what it shows may be newer.
+      _notify();
+    } else {
+      _activate(tab);
     }
   }
 
@@ -303,23 +378,25 @@ class WorkbenchController extends ChangeNotifier {
     return tab.file;
   }
 
-  void activateDiff(String id) {
-    if (_activeDiffId == id) return;
-    // A change shown beside takes the place in front; what was in front goes
+  /// Puts a task's change or file in front.
+  void _activate(TaskTab tab) {
+    if (_activeTaskTabId == tab.id) return;
+    // One shown beside takes the place in front; what was in front goes
     // beside it.
-    if (id == _splitId) _splitId = activeTab?.id;
+    if (tab.id == _splitId) _splitId = activeTab?.id;
     _splitCurrent = false;
-    _activeDiffId = id;
+    _activeTaskTabId = tab.id;
     _tellTheRegistry();
     _notify();
   }
 
-  void closeDiff(String id) {
-    final wasActive = _activeDiffId == id;
-    final index = _diffTabs.indexWhere((tab) => tab.id == id);
+  /// Closes the tab [id] of a task: a change, or a file.
+  void closeTab(String id) {
+    final wasActive = _activeTaskTabId == id;
+    final index = _taskTabs.indexWhere((tab) => tab.id == id);
     if (index < 0) return;
-    _diffTabs.removeAt(index);
-    _activeDiffId = wasActive ? null : _activeDiffId;
+    _taskTabs.removeAt(index);
+    if (wasActive) _activeTaskTabId = null;
     _settleSplit();
     _notify();
   }
@@ -338,7 +415,7 @@ class WorkbenchController extends ChangeNotifier {
   WorkbenchTab? _tabOf(String id) {
     final entry = registry.byId(id);
     if (entry != null) return entry;
-    for (final tab in _diffTabs) {
+    for (final tab in _taskTabs) {
       if (tab.id == id) return tab;
     }
     return null;
@@ -355,13 +432,13 @@ class WorkbenchController extends ChangeNotifier {
   bool splitShown(Size size) =>
       _splitOpen && splitTab != null && useSideBySide(size);
 
-  /// What opening the pane beside shows: the conversation of a change that
-  /// is in front, else the task used before the one in front, else a change
-  /// of the task in front.
+  /// What opening the pane beside shows: the conversation of the task whose
+  /// change or file is in front, else the task used before the one in front,
+  /// else a change or file of the task in front.
   WorkbenchTab? get splitCandidate {
     final front = activeTab;
     if (front == null) return null;
-    if (front is DiffTab) return registry.byId(front.taskId);
+    if (front is TaskTab) return registry.byId(front.taskId);
     TaskEntry? latest;
     for (final entry in registry.tasks) {
       if (entry.id == front.id) continue;
@@ -370,7 +447,7 @@ class WorkbenchController extends ChangeNotifier {
       }
     }
     if (latest != null) return latest;
-    for (final tab in _diffTabs.reversed) {
+    for (final tab in _taskTabs.reversed) {
       if (tab.taskId == front.id) return tab;
     }
     return null;
@@ -453,8 +530,8 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   /// Says which task is in sight beside the one in front, for which session
-  /// gives way first. A change beside is no conversation: nothing there needs
-  /// its task's session.
+  /// gives way first. A change or a file beside is no conversation: nothing
+  /// there needs its task's session.
   void _tellTheRegistry() {
     registry.besideId = switch (splitTab) {
       TaskEntry() => splitTab!.id,
@@ -508,13 +585,19 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   /// Lets the registry's change be this one's, and keeps what depends on
-  /// which tasks are open: diff tabs, and tasks that finished connecting.
+  /// which tasks are open: their tabs and files, and tasks that finished
+  /// connecting.
   void _onRegistryChanged() {
     final open = {for (final entry in registry.tasks) entry.id};
-    _diffTabs.removeWhere((tab) => !open.contains(tab.taskId));
-    final active = _activeDiffId;
-    if (active != null && !_diffTabs.any((tab) => tab.id == active)) {
-      _activeDiffId = null;
+    _taskTabs.removeWhere((tab) => !open.contains(tab.taskId));
+    final active = _activeTaskTabId;
+    if (active != null && !_taskTabs.any((tab) => tab.id == active)) {
+      _activeTaskTabId = null;
+    }
+    // What was read of a workspace no task works in any more is let go of.
+    final atWork = {for (final entry in registry.tasks) ?folderOf(entry)};
+    for (final folder in files.folders.toList()) {
+      if (!atWork.contains(folder)) files.forget(folder);
     }
     _settleSplit();
     for (final entry in registry.tasks) {
@@ -553,6 +636,7 @@ class WorkbenchController extends ChangeNotifier {
     layoutStore.removeListener(_notify);
     layoutStore.dispose();
     if (_ownsRecent) recentStore.dispose();
+    if (_ownsFiles) files.dispose();
     super.dispose();
   }
 }

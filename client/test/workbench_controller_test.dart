@@ -183,6 +183,60 @@ void main() {
   });
 
   group('diff tabs', () {
+    test(
+      'a file of the workspace is a tab too: after its task, one per file',
+      () async {
+        final one = await open(step);
+        final two = await open(claude);
+        workbench.openFile(one, 'lib/main.dart');
+        workbench.openDiff(one, change('lib/a.dart', 'one'));
+        workbench.openFile(two, 'README.md');
+        expect(
+          [for (final tab in workbench.tabs) tab.id],
+          [one.id, 'file-1', 'diff-1', two.id, 'file-2'],
+          reason: 'each task, then what was opened from it',
+        );
+        expect(
+          workbench.activeTab,
+          isA<FileTab>().having((tab) => tab.path, 'path', 'README.md'),
+        );
+        expect(workbench.frontTask, two);
+        expect(workbench.activeDiff, isNull, reason: 'a file is no change');
+
+        // The same file of a task is the same tab, brought in front.
+        workbench.activateTask(one);
+        workbench.openFile(one, 'lib/main.dart');
+        expect(workbench.activeTaskTab?.id, 'file-1');
+        expect(workbench.tabs.whereType<FileTab>(), hasLength(2));
+
+        // Beside the task in front, and gone when its task is.
+        workbench.activateTask(one);
+        workbench.openFile(two, 'README.md', beside: true);
+        expect(workbench.splitTab, isA<FileTab>());
+        expect(
+          workbench.splitCandidate,
+          two,
+          reason: 'the task whose file is in front',
+        );
+        await workbench.registry.close(two.id);
+        expect(workbench.tabs.whereType<FileTab>().map((tab) => tab.path), [
+          'lib/main.dart',
+        ]);
+        expect(workbench.splitShown(const Size(1440, 900)), isFalse);
+
+        // Where a task works is where its files are read from.
+        expect(
+          workbench.folderOf(one),
+          isNull,
+          reason: 'nothing is known of it yet',
+        );
+        await one.controller.open(
+          const WorkspaceSelection(cwd: '/w/one', workspaceName: 'one'),
+        );
+        expect(workbench.folderOf(one)?.cwd, '/w/one');
+      },
+    );
+
     test('a file is one tab, showing its latest change', () async {
       final task = await open(step);
       workbench.openDiff(task, change('lib/a.dart', 'one'));
@@ -230,10 +284,10 @@ void main() {
       // Closing a tab that is not in front leaves the one that is.
       workbench.openDiff(two, change('d', '1'));
       final shown = workbench.activeDiff!;
-      workbench.closeDiff(workbench.diffTabs.first.id);
+      workbench.closeTab(workbench.diffTabs.first.id);
       expect(paths(), ['d']);
       expect(workbench.activeDiff, same(shown));
-      workbench.closeDiff(shown.id);
+      workbench.closeTab(shown.id);
       expect(workbench.diffTabs, isEmpty);
     });
 
@@ -390,7 +444,7 @@ void main() {
         workbench.toggleSplit(desk);
         expect(workbench.activeDiff, isNotNull);
         expect(workbench.splitTab, same(three));
-        workbench.closeDiff(workbench.activeDiff!.id);
+        workbench.closeTab(workbench.activeDiff!.id);
         expect(workbench.splitShown(desk), isFalse);
         expect(workbench.splitTab, isNull);
       },

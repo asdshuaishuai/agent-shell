@@ -14,6 +14,7 @@ import '../../ui/haptics.dart';
 import '../chrome/sidebar.dart';
 import '../chrome/tab_state.dart';
 import '../panes/changes_pane.dart';
+import '../panes/files_pane.dart';
 import '../panes/output_pane.dart';
 import '../panes/plan_pane.dart';
 import '../panes/subagents_pane.dart';
@@ -21,6 +22,7 @@ import '../task_controller.dart';
 import '../task_registry.dart';
 import '../views/composer.dart';
 import '../views/file_change_view.dart';
+import '../views/file_view.dart';
 import '../workbench_actions.dart';
 import '../workbench_controller.dart';
 import '../workspace_change.dart';
@@ -36,9 +38,10 @@ typedef _Heights = ({double closed, double half, double full});
 /// The workbench on a phone.
 ///
 /// The task in front fills the screen. Above the composer a panel holds the
-/// task's changes, output, subagents and plan: it can be pulled up and lets
-/// go at three heights, and it gets out of the way of the keyboard. A change
-/// opens over everything but the composer, so the agent stays reachable.
+/// task's changes, output, subagents, plan and the files of its workspace:
+/// it can be pulled up and lets go at three heights, and it gets out of the
+/// way of the keyboard. A change, or a file, opens over everything but the
+/// composer, so the agent stays reachable.
 class CompactWorkbenchShell extends StatefulWidget {
   const CompactWorkbenchShell({
     super.key,
@@ -60,12 +63,18 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
   static const _output = 'output';
   static const _subagents = 'subagents';
   static const _plan = 'plan';
+  static const _files = 'files';
 
   /// The panel's row of tabs, which is also what it is dragged by.
   static const _handle = 44.0;
 
   String _pane = _changes;
   _Snap _snap = _Snap.closed;
+
+  /// The file that covers the screen, by path, and the task it was opened
+  /// from: it goes when another task comes in front.
+  String? _filePath;
+  String? _fileOfTask;
 
   /// Where the panel is while it is being dragged.
   double? _dragHeight;
@@ -184,7 +193,12 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                   builder: (context, constraints) {
                     final room = constraints.maxHeight;
                     final controller = task?.controller;
+                    if (task?.id != _fileOfTask) {
+                      _filePath = null;
+                      _fileOfTask = task?.id;
+                    }
                     final diff = _diffOf(controller);
+                    final filePath = _filePath;
                     final Widget main;
                     if (controller == null) {
                       main = WorkbenchEmpty(
@@ -207,13 +221,26 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                               overlays: const (plan: true, subagents: true),
                             ),
                           ),
-                          if (!keyboardUp) _panel(context, room, controller),
+                          if (!keyboardUp) _panel(context, room, task),
                         ],
                       );
                     }
                     return Stack(
                       children: [
                         Positioned.fill(child: main),
+                        if (filePath case final path?)
+                          Positioned.fill(
+                            child: FileView(
+                              key: ValueKey('file-$path'),
+                              folder: _workbench.folderOf(task!),
+                              path: path,
+                              files: _workbench.files,
+                              change: _changed(controller, path),
+                              onOpenChange: () =>
+                                  setState(() => _diffPath = path),
+                              onClose: () => setState(() => _filePath = null),
+                            ),
+                          ),
                         if (diff != null)
                           Positioned.fill(
                             child: ColoredBox(
@@ -244,11 +271,13 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
   }
 
   /// The panel's body, with the row of tabs it is dragged by.
-  Widget _panel(BuildContext context, double room, TaskController controller) {
+  Widget _panel(BuildContext context, double room, TaskEntry task) {
     final s = AppStrings.current;
     final heights = _heights(room);
     final height = _dragHeight ?? _heightOf(_snap, heights);
+    final controller = task.controller;
     final files = controller.workspaceSnapshot.files;
+    final filePath = _filePath;
     final operations = controller.operations;
     final subagents = controller.subagents.items;
     final plan = controller.workspaceSnapshot.plan;
@@ -276,6 +305,11 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
         label: s.t('workspace.plan'),
         icon: Icons.route_outlined,
         count: plan.length,
+      ),
+      PanelTab(
+        id: _files,
+        label: s.t('workbench.files'),
+        icon: Icons.folder_outlined,
       ),
     ];
     final open = _snap != _Snap.closed;
@@ -335,11 +369,28 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
               focusRevision: controller.focusRevision,
             ),
             _plan => PlanPane(plan: plan),
+            _files => FilesPane(
+              files: _workbench.files,
+              folder: _workbench.folderOf(task),
+              changed: {for (final file in files) file.path: file},
+              activePath: filePath,
+              onOpenFile: (path, {beside = false}) =>
+                  setState(() => _filePath = path),
+              onOpenChange: (path) => setState(() => _diffPath = path),
+            ),
             _ => const SizedBox.shrink(),
           },
         ),
       ),
     );
+  }
+
+  /// The task's latest change to the file at [path], when it made one.
+  WorkspaceFileChange? _changed(TaskController? controller, String path) {
+    for (final file in controller?.workspaceSnapshot.files ?? const []) {
+      if (file.path == path) return file;
+    }
+    return null;
   }
 
   /// The change shown over the screen: the task's latest for that file.

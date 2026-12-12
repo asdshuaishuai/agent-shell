@@ -18,12 +18,14 @@ import '../chrome/tab_state.dart';
 import '../chrome/tab_strip.dart';
 import '../layout_store.dart';
 import '../panes/changes_pane.dart';
+import '../panes/files_pane.dart';
 import '../panes/output_pane.dart';
 import '../panes/plan_pane.dart';
 import '../panes/subagents_pane.dart';
 import '../panes/usage_pane.dart';
 import '../task_registry.dart';
 import '../views/file_change_view.dart';
+import '../views/file_view.dart';
 import '../workbench_actions.dart';
 import '../workbench_controller.dart';
 import '../workspace_change.dart';
@@ -31,8 +33,10 @@ import 'task_view.dart';
 
 /// The workbench on a desktop, or a tablet held sideways.
 ///
-/// Agents sit in a strip on the left; the sidebar shows the workspaces and
-/// tasks of the agent picked there; the main area holds a tab per task, with
+/// Agents sit in a strip on the left, under the way to the files of the
+/// workspace at hand; the sidebar shows the workspaces and tasks of the agent
+/// picked there, or those files as a tree; the main area holds a tab per task,
+/// a task's change or file, with
 /// the task's output, changes and subagents under it and its plan, usage and
 /// subagent details beside it. In a wide window a second tab is shown beside
 /// the one in front. Every edge between them can be dragged, and where it is
@@ -86,6 +90,7 @@ class WideWorkbenchShell extends StatelessWidget {
     // Beside two conversations the plan bar gives way in a narrower window.
     final auxAllowed = useAuxiliaryBar(size, split: split);
     final auxOpen = layout.auxOpen && auxAllowed;
+    final filesInSidebar = layout.sidebarView == 'files';
 
     // What the bars may take at this size, so the conversation keeps its
     // share of the window whatever was remembered from a larger one. The
@@ -99,7 +104,8 @@ class WideWorkbenchShell extends StatelessWidget {
     final forAux = auxOpen ? edge + WorkbenchLayout.auxMin : 0.0;
     final sidebarFits =
         room - edge - WorkbenchLayout.sidebarMin - forAux >= stageMin;
-    final sidebarOpen = layout.sidebarOpen && agent != null && sidebarFits;
+    final sidebarOpen =
+        layout.sidebarOpen && sidebarFits && (filesInSidebar || agent != null);
     final sidebarMax = math.min(
       WorkbenchLayout.sidebarMax,
       room - edge - forAux - stageMin,
@@ -153,7 +159,14 @@ class WideWorkbenchShell extends StatelessWidget {
             id: tab.id,
             title: tabTitle(tab),
             icon: Icons.difference_outlined,
-            detail: tab.file.path,
+            detail: tab.path,
+            hint: hint(tab.id),
+          ),
+          FileTab() => TabItem(
+            id: tab.id,
+            title: tabTitle(tab),
+            icon: fileIconOf(tab.path),
+            detail: tab.path,
             hint: hint(tab.id),
           ),
         },
@@ -174,6 +187,8 @@ class WideWorkbenchShell extends StatelessWidget {
             selectedId: agent?.id ?? '',
             onSelected: _pickAgent,
             onHome: actions.goHome,
+            filesSelected: filesInSidebar,
+            onFiles: w.showFilesInSidebar,
             waiting: {
               for (final app in w.agents)
                 if (w.waitingOf(app) > 0) app.id: w.waitingOf(app),
@@ -185,7 +200,9 @@ class WideWorkbenchShell extends StatelessWidget {
               width: sidebarWidth,
               child: PanelFrame(
                 right: true,
-                child: agent == null
+                child: filesInSidebar
+                    ? _filesSidebar(context, task, size)
+                    : agent == null
                     ? const SizedBox.shrink()
                     : WorkbenchSidebar(
                         agent: agent,
@@ -267,7 +284,7 @@ class WideWorkbenchShell extends StatelessWidget {
                     if (entry != null) {
                       unawaited(actions.closeTask(entry));
                     } else {
-                      w.closeDiff(id);
+                      w.closeTab(id);
                     }
                   },
                   trailing: Row(
@@ -631,6 +648,7 @@ class WideWorkbenchShell extends StatelessWidget {
         color: editorColor(context),
         child: FileDiffView(file: w.fileOf(change)),
       ),
+      FileTab file => _file(file),
       TaskEntry task => _conversation(
         context,
         task,
@@ -663,11 +681,13 @@ class WideWorkbenchShell extends StatelessWidget {
       title: tabTitle(tab),
       detail: switch (tab) {
         TaskEntry() => '${tab.controller.app.name} · ${tab.title}',
-        DiffTab() => tab.file.path,
+        DiffTab() => tab.path,
+        FileTab() => tab.path,
       },
       leading: switch (tab) {
         TaskEntry() => AgentAvatar(agent: tab.controller.app, size: 16),
         DiffTab() => const Icon(Icons.difference_outlined, size: 15),
+        FileTab() => Icon(fileIconOf(tab.path), size: 15),
       },
       state: task == null ? TabState.idle : tabStateOf(task.controller),
       onUse: () => w.useSplit(true),
@@ -678,6 +698,7 @@ class WideWorkbenchShell extends StatelessWidget {
           color: editorColor(context),
           child: FileDiffView(file: w.fileOf(tab)),
         ),
+        FileTab() => _file(tab),
         TaskEntry() => _conversation(
           context,
           tab,
@@ -687,6 +708,118 @@ class WideWorkbenchShell extends StatelessWidget {
           beside: true,
         ),
       },
+    );
+  }
+
+  /// The file [tab] shows as it is on disk. When the task changed it, the
+  /// change is a step away.
+  Widget _file(FileTab tab) {
+    final w = workbench;
+    final task = w.registry.byId(tab.taskId);
+    WorkspaceFileChange? latest;
+    for (final file in task?.controller.workspaceSnapshot.files ?? []) {
+      if (file.path == tab.path) latest = file;
+    }
+    final change = latest;
+    return FileView(
+      folder: task == null ? null : w.folderOf(task),
+      path: tab.path,
+      files: w.files,
+      change: change,
+      onOpenChange: task == null || change == null
+          ? null
+          : () => w.openDiff(task, change),
+    );
+  }
+
+  /// The files of the workspace at hand, as a tree under the workspace's
+  /// name. A file is shown in the pane the user is at, or beside what is in
+  /// front when it is asked for that way.
+  Widget _filesSidebar(BuildContext context, TaskEntry? task, Size size) {
+    final w = workbench;
+    final theme = Theme.of(context);
+    final s = AppStrings.current;
+    final folder = task == null ? null : w.folderOf(task);
+    final changed = task?.controller.workspaceSnapshot.files ?? const [];
+    final besideShown = w.splitShown(size);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Tooltip(
+                  message: folder?.cwd ?? '',
+                  waitDuration: const Duration(milliseconds: 600),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.t('workbench.files'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(
+                        folder?.cwd.split('/').last ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: s.t('workbench.filesRefresh'),
+                onPressed: folder == null
+                    ? null
+                    : () => unawaited(w.files.refresh(folder)),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FilesPane(
+            files: w.files,
+            folder: folder,
+            changed: {for (final file in changed) file.path: file},
+            onOpenChange: task == null
+                ? null
+                : (path) => w.openDiff(
+                    task,
+                    changed.firstWhere((file) => file.path == path),
+                  ),
+            activePath: switch (w.activeTab) {
+              final FileTab file => file.path,
+              _ => null,
+            },
+            // A file is new to the tabs: it can always go beside the one in
+            // front where two fit.
+            canBeside: useSideBySide(size),
+            onOpenFile: (path, {beside = false}) {
+              if (task == null) return;
+              // Asked for from the pane beside: it shows where it was asked.
+              final inBeside =
+                  besideShown && w.currentTab(size)?.id == w.splitTab?.id;
+              w.openFile(task, path, beside: beside || inBeside);
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -736,7 +869,7 @@ class WideWorkbenchShell extends StatelessWidget {
   /// without one starts its first.
   void _pickAgent(MiniApp app) {
     final open = workbench.tasksOf(app);
-    workbench.showInSidebar(app);
+    workbench.showTasksInSidebar(app);
     if (open.isEmpty) {
       unawaited(actions.newTask(app));
       return;

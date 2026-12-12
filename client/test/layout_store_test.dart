@@ -28,6 +28,7 @@ void main() {
         bottomHeight: 300,
         bottomPane: 'changes',
         splitFraction: 0.6,
+        sidebarView: 'files',
       ),
     );
     await store.flush();
@@ -42,6 +43,7 @@ void main() {
     expect(again.layout.bottomHeight, 300);
     expect(again.layout.bottomPane, 'changes');
     expect(again.layout.splitFraction, 0.6);
+    expect(again.layout.sidebarView, 'files');
   });
 
   test('what was left before, or dragged out of range, still opens', () async {
@@ -49,7 +51,7 @@ void main() {
       // Written by hand: a real run could not have encoded the infinity.
       LayoutStore.storageKey:
           '{"sidebarWidth": 10, "auxWidth": 9000, "auxPane": "something else", '
-          '"bottomHeight": "tall", "splitFraction": 1e999}',
+          '"sidebarView": "search", "bottomHeight": "tall", "splitFraction": 1e999}',
     });
     final store = await LayoutStore.load();
     addTearDown(store.dispose);
@@ -60,6 +62,7 @@ void main() {
     expect(store.layout.bottomHeight, WorkbenchLayout.defaultBottomHeight);
     expect(store.layout.splitFraction, 0.5);
     expect(store.layout.sidebarOpen, isTrue);
+    expect(store.layout.sidebarView, WorkbenchLayout.defaultSidebarView);
   });
 
   test('a layout that cannot be read is the default one', () async {

@@ -111,7 +111,7 @@ String shortcutLabel(SingleActivator shortcut) {
 /// name of the file whose change it shows.
 String tabTitle(WorkbenchTab tab) => switch (tab) {
   TaskEntry() => tab.title,
-  DiffTab() => tab.file.path.split('/').last,
+  TaskTab() => tab.path.split('/').last,
 };
 
 /// Every command the workbench has right now, in the order the palette lists
@@ -132,7 +132,7 @@ List<WorkbenchCommand> workbenchCommands(
   final front = workbench.currentTab(size);
   final task = workbench.currentTask(size);
   final controller = task?.controller;
-  final diff = front is DiffTab ? front : null;
+  final opened = front is TaskTab ? front : null;
   final agent = workbench.sidebarAgent;
   final layout = workbench.layout;
   final tabs = workbench.tabs;
@@ -148,13 +148,13 @@ List<WorkbenchCommand> workbenchCommands(
         shortcut: commandKey(LogicalKeyboardKey.keyT),
         run: () => unawaited(actions.newTask(agent)),
       ),
-    if (diff != null)
+    if (opened != null)
       WorkbenchCommand(
         'close-tab',
-        s.t('workbench.cmdCloseDiff'),
+        s.t('workbench.cmdCloseTab'),
         WorkbenchCommandGroup.task,
         shortcut: commandKey(LogicalKeyboardKey.keyW),
-        run: () => workbench.closeDiff(diff.id),
+        run: () => workbench.closeTab(opened.id),
       )
     else if (task != null)
       WorkbenchCommand(
@@ -217,6 +217,14 @@ List<WorkbenchCommand> workbenchCommands(
         run: () => workbench.setLayout(
           (current) => current.copyWith(sidebarOpen: !current.sidebarOpen),
         ),
+      ),
+      // The files of the workspace at hand, as an editor's explorer.
+      WorkbenchCommand(
+        'files',
+        s.t('workbench.filesShow'),
+        WorkbenchCommandGroup.view,
+        shortcut: commandKey(LogicalKeyboardKey.keyE, shift: true),
+        run: workbench.showFilesInSidebar,
       ),
       WorkbenchCommand(
         'toggle-bottom',
@@ -297,7 +305,7 @@ List<WorkbenchCommand> workbenchCommands(
         WorkbenchCommandGroup.go,
         detail: switch (tab) {
           TaskEntry() => tab.controller.app.name,
-          DiffTab() => tab.file.path,
+          TaskTab() => tab.path,
         },
         // The first nine are a key away.
         shortcut: index < _digits.length ? commandKey(_digits[index]) : null,

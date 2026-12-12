@@ -10,6 +10,7 @@ import '../../models/workspace_selection.dart';
 import '../../services/acp_session.dart';
 import '../../services/agent_workspaces.dart';
 import '../../services/bridge_agents.dart';
+import '../../services/workspace_files.dart';
 import '../layout_store.dart';
 import '../task_registry.dart';
 import '../workbench_controller.dart';
@@ -35,6 +36,7 @@ const demoWorkbench = bool.fromEnvironment('DEMO_WORKBENCH');
 /// | `DEMO_BOTTOM`        | `output`, `changes`, `subagents`, `closed`     |
 /// | `DEMO_DIFF`          | `true`: a file's change in front               |
 /// | `DEMO_SPLIT`         | `task`: one beside the one in front, `diff`: a change beside it, else none |
+/// | `DEMO_FILES`         | `tree`: the sidebar shows the workspace's files, `tab`: one in front, `beside`: one beside the tab in front, else none |
 /// | `DEMO_CAPTURE`       | a path: the window is written there as a PNG   |
 /// | `DEMO_CAPTURE_DELAY` | seconds before that, 7 when unset              |
 class DemoOptions {
@@ -45,6 +47,7 @@ class DemoOptions {
     this.bottom = 'output',
     this.diff = false,
     this.split = 'off',
+    this.files = 'off',
     this.capturePath,
     this.captureDelay = const Duration(seconds: 7),
   });
@@ -57,6 +60,10 @@ class DemoOptions {
 
   /// What is shown beside the tab in front, when the window is wide enough.
   final String split;
+
+  /// How the files of the workspace come in: the sidebar's tree, a file in a
+  /// tab, or one beside the tab in front.
+  final String files;
   final String? capturePath;
   final Duration captureDelay;
 
@@ -68,6 +75,7 @@ class DemoOptions {
     'DEMO_BOTTOM': String.fromEnvironment('DEMO_BOTTOM'),
     'DEMO_DIFF': String.fromEnvironment('DEMO_DIFF'),
     'DEMO_SPLIT': String.fromEnvironment('DEMO_SPLIT'),
+    'DEMO_FILES': String.fromEnvironment('DEMO_FILES'),
   };
 
   ThemeMode get themeMode => dark ? ThemeMode.dark : ThemeMode.light;
@@ -97,6 +105,7 @@ class DemoOptions {
       bottom: environment['DEMO_BOTTOM'] ?? 'output',
       diff: environment['DEMO_DIFF'] == 'true',
       split: environment['DEMO_SPLIT'] ?? 'off',
+      files: environment['DEMO_FILES'] ?? 'off',
       capturePath: environment['DEMO_CAPTURE'],
       captureDelay: Duration(
         seconds: int.tryParse(environment['DEMO_CAPTURE_DELAY'] ?? '') ?? 7,
@@ -137,6 +146,18 @@ class _DemoWorkbenchState extends State<DemoWorkbench> {
     WorkbenchPage.debugSeed = (workbench) => _seed(workbench, options);
     AgentWorkspaceClient.debugFetch = (target, {agent}) async =>
         _catalog(agent);
+    WorkspaceFilesClient.debugList = (
+      target, {
+      required agent,
+      required cwd,
+      required path,
+    }) async => _demoFolder(cwd, path);
+    WorkspaceFilesClient.debugRead = (
+      target, {
+      required agent,
+      required cwd,
+      required path,
+    }) async => _demoFile(cwd, path);
     final path = options.capturePath;
     if (path != null) {
       Timer(options.captureDelay, () => unawaited(_capture(path)));
@@ -148,6 +169,8 @@ class _DemoWorkbenchState extends State<DemoWorkbench> {
     WorkbenchPage.debugSeed = null;
     WorkbenchPage.debugSessionFactory = null;
     AgentWorkspaceClient.debugFetch = null;
+    WorkspaceFilesClient.debugList = null;
+    WorkspaceFilesClient.debugRead = null;
     super.dispose();
   }
 
@@ -336,6 +359,15 @@ Future<void> _play(
   } else if (options.split == 'diff' && files.isNotEmpty) {
     workbench.openDiff(front, files.first, beside: true);
   }
+  const read = 'client/lib/workbench/workbench_controller.dart';
+  if (options.files == 'tree') {
+    workbench.showFilesInSidebar();
+  } else if (options.files == 'tab') {
+    workbench.openFile(front, read);
+  } else if (options.files == 'beside') {
+    workbench.showFilesInSidebar();
+    workbench.openFile(front, read, beside: true);
+  }
   workbench.setLayout(
     (layout) => layout.copyWith(
       auxOpen: options.aux != 'closed',
@@ -353,6 +385,172 @@ Future<void> _until(bool Function() holds) async {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
 }
+
+/// The workspace as the demo shows its files: a little of every kind.
+const _demoTree = <String, List<(String, WorkspaceFileKind, int)>>{
+  '': [
+    ('client', WorkspaceFileKind.dir, 0),
+    ('docs', WorkspaceFileKind.dir, 0),
+    ('plugins', WorkspaceFileKind.dir, 0),
+    ('.gitignore', WorkspaceFileKind.file, 640),
+    ('LICENSE', WorkspaceFileKind.file, 34523),
+    ('README.md', WorkspaceFileKind.file, 8412),
+  ],
+  'client': [
+    ('lib', WorkspaceFileKind.dir, 0),
+    ('test', WorkspaceFileKind.dir, 0),
+    ('pubspec.yaml', WorkspaceFileKind.file, 1211),
+  ],
+  'client/lib': [
+    ('l10n', WorkspaceFileKind.dir, 0),
+    ('workbench', WorkspaceFileKind.dir, 0),
+    ('main.dart', WorkspaceFileKind.file, 2841),
+  ],
+  'client/lib/l10n': [('app_strings.dart', WorkspaceFileKind.file, 148212)],
+  'client/lib/workbench': [
+    ('shell', WorkspaceFileKind.dir, 0),
+    ('views', WorkspaceFileKind.dir, 0),
+    ('layout_store.dart', WorkspaceFileKind.file, 8120),
+    ('workbench_controller.dart', WorkspaceFileKind.file, 18442),
+    ('workbench_page.dart', WorkspaceFileKind.file, 24110),
+  ],
+  'client/lib/workbench/shell': [
+    ('compact_workbench_shell.dart', WorkspaceFileKind.file, 20118),
+    ('wide_workbench_shell.dart', WorkspaceFileKind.file, 31204),
+  ],
+  'client/lib/workbench/views': [
+    ('conversation_view.dart', WorkspaceFileKind.file, 16402),
+    ('file_view.dart', WorkspaceFileKind.file, 10933),
+  ],
+  'client/test': [
+    ('workbench_split_test.dart', WorkspaceFileKind.file, 22310),
+    ('workbench_shell_test.dart', WorkspaceFileKind.file, 41876),
+  ],
+  'docs': [('index.html', WorkspaceFileKind.file, 30211)],
+  'plugins': [
+    ('core', WorkspaceFileKind.dir, 0),
+    ('stepcode', WorkspaceFileKind.dir, 0),
+  ],
+  'plugins/core': [
+    ('files.mjs', WorkspaceFileKind.file, 6720),
+    ('hub.mjs', WorkspaceFileKind.file, 14102),
+  ],
+  'plugins/stepcode': [('adapter.mjs', WorkspaceFileKind.file, 40211)],
+};
+
+List<WorkspaceFileEntry> _demoFolder(String cwd, String path) => [
+  for (final (name, kind, size)
+      in _demoTree[path] ?? const <(String, WorkspaceFileKind, int)>[])
+    WorkspaceFileEntry(name: name, kind: kind, size: size),
+];
+
+WorkspaceFileText _demoFile(String cwd, String path) => WorkspaceFileText(
+  path: path,
+  size: _demoTexts[path]?.length ?? 0,
+  content: _demoTexts[path] ?? '',
+);
+
+const _controllerExcerpt = '''
+/// What the workbench has open and how it is arranged.
+///
+/// It holds no widget. The shells read it and ask it to change; whatever
+/// needs the user's answer first (which workspace, whether to stop a running
+/// task) stays with the page.
+class WorkbenchController extends ChangeNotifier {
+  WorkbenchController({
+    this.agents = const [],
+    TaskRegistry? registry,
+    LayoutStore? layoutStore,
+    RecentTasksStore? recentStore,
+  }) : registry = registry ?? TaskRegistry(),
+       layoutStore = layoutStore ?? LayoutStore.inMemory();
+
+  /// The agents a task can be started of, as the activity bar lists them.
+  final List<MiniApp> agents;
+  final TaskRegistry registry;
+  final LayoutStore layoutStore;
+
+  /// Puts [entry] in front. A task that had given up its session gets it
+  /// back, and the sidebar turns to its agent.
+  void activateTask(TaskEntry entry) {
+    final wasInFront = activeTab;
+    if (entry.id == _splitId) _splitId = wasInFront?.id;
+    _splitCurrent = false;
+    _activeTaskTabId = null;
+    showInSidebar(entry.controller.app);
+    registry.activate(entry.id);
+    _tellTheRegistry();
+    if (wasInFront is TaskTab && registry.active == entry) _notify();
+  }
+
+  /// What opening the pane beside shows: the conversation of the task whose
+  /// change or file is in front, else the task used before the one in front.
+  WorkbenchTab? get splitCandidate {
+    final front = activeTab;
+    if (front == null) return null;
+    if (front is TaskTab) return registry.byId(front.taskId);
+    TaskEntry? latest;
+    for (final entry in registry.tasks) {
+      if (entry.id == front.id) continue;
+      if (latest == null || entry.lastUsed.isAfter(latest.lastUsed)) {
+        latest = entry;
+      }
+    }
+    return latest;
+  }
+}
+''';
+
+const _hubExcerpt = '''
+export async function startHub(options = {}) {
+  const debug = options.debug ?? envFlag("AGENT_SHELL_BRIDGE_DEBUG");
+  const log = options.log ?? createLogger("agent-shell", debug);
+  const host = options.host ?? envStr("AGENT_SHELL_BRIDGE_HOST", "127.0.0.1");
+  const port = options.port ?? envInt("AGENT_SHELL_BRIDGE_PORT", DEFAULT_PORT);
+
+  // The folders an agent's tasks run in, as far as the hub knows them.
+  const catalogs = new Map();
+  const files = fileRoutes({ rootsOf, log });
+
+  async function handleHttp(url) {
+    if (url.pathname === "/files" || url.pathname === "/file") {
+      const entry = findEntry(url);
+      if (!entry) {
+        return { status: 404, body: { ok: false, error: "unknown agent" } };
+      }
+      return files(url, entry);
+    }
+    return null;
+  }
+
+  return { config: { host, port, authRequired: auth.enforce }, adapters, close };
+}
+''';
+
+const _readmeExcerpt = '''
+# Agent Shell
+
+One workbench for every coding agent: ZCode, StepCode, MiniMax Code, Claude
+Code and Codex, each as a mini app of its own.
+
+## The workbench
+
+- A tab per task, with its plan, its changes and its output around it
+- Two side by side where the window is wide enough
+- The files of the workspace, read-only, a click away
+- A phone gets the same task as a bar above the conversation
+
+## Install
+
+Add the plugin of your agent, then open the bridge from the app.
+''';
+
+/// What the demo's files hold, by path; the rest are empty.
+const _demoTexts = <String, String>{
+  'README.md': _readmeExcerpt,
+  'plugins/core/hub.mjs': _hubExcerpt,
+  'client/lib/workbench/workbench_controller.dart': _controllerExcerpt,
+};
 
 String _askedOf(DemoTurn turn) => switch (turn) {
   DemoTurn.rich =>

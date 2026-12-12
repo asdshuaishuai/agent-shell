@@ -93,6 +93,7 @@ void main() {
       'new-task',
       'home',
       'toggle-sidebar',
+      'files',
       'toggle-bottom',
       'toggle-aux',
       'aux:plan',
@@ -129,6 +130,39 @@ void main() {
       allOf(contains('toggle-aux'), isNot(contains('toggle-split'))),
     );
   });
+
+  test(
+    'a file in front is closed as a tab, and the files can be asked for',
+    () async {
+      final entry = await open();
+      workbench.openFile(entry, 'lib/main.dart');
+      expect(ids(), containsAll(['close-tab', 'tab:file-1']));
+      final onFile = byId('close-tab');
+      expect(onFile.label, AppStrings.current.t('workbench.cmdCloseTab'));
+      onFile.run!();
+      expect(ids(), isNot(contains('tab:file-1')));
+
+      // A way back to a file, with where it is.
+      workbench.openFile(entry, 'lib/main.dart');
+      final back = commands().firstWhere(
+        (command) => command.id.startsWith('tab:file-'),
+      );
+      expect(back.detail, 'lib/main.dart');
+
+      expect(byId('files').label, 'Show the files of the workspace');
+      expect(shortcutLabel(byId('files').shortcut!), 'Ctrl+Shift+E');
+      workbench.setLayout((layout) => layout.copyWith(sidebarOpen: false));
+      byId('files').run!();
+      expect(workbench.filesInSidebar, isTrue);
+      expect(workbench.layout.sidebarOpen, isTrue);
+      // Asking for an agent's tasks shows those again; a task put in front
+      // alone leaves the files where they are.
+      workbench.showInSidebar(step);
+      expect(workbench.filesInSidebar, isTrue);
+      workbench.showTasksInSidebar(step);
+      expect(workbench.filesInSidebar, isFalse);
+    },
+  );
 
   test('the two subagent panes say where they open', () {
     final s = AppStrings.current;
@@ -201,9 +235,9 @@ void main() {
     );
 
     // A change is closed without a word, a task by the page, which asks.
-    workbench.activateDiff('diff-1');
+    workbench.activateTab(workbench.diffTabs.first);
     final onDiff = commands().firstWhere((c) => c.id == 'close-tab');
-    expect(onDiff.label, AppStrings.current.t('workbench.cmdCloseDiff'));
+    expect(onDiff.label, AppStrings.current.t('workbench.cmdCloseTab'));
     expect(shortcutLabel(onDiff.shortcut!), 'Ctrl+W');
     onDiff.run!();
     expect(workbench.diffTabs, isEmpty);
@@ -281,7 +315,8 @@ void main() {
       final view = menus[1].menus;
       expect(view.first.label, 'Command palette');
       expect(shortcutLabel(view.first.shortcut! as SingleActivator), 'Ctrl+K');
-      // The switches sit between lines of their own; the panels follow.
+      // The switches sit between lines of their own; the files and the
+      // panels follow.
       final switches = view.whereType<PlatformMenuItemGroup>().single.members;
       // Each is named for what it would do from the arrangement as left.
       expect(switches.map((item) => item.label), [
@@ -295,7 +330,14 @@ void main() {
           for (final item in view.skip(1))
             if (item is! PlatformMenuItemGroup) item.label,
         ],
-        ['Plan', 'Usage', 'Subagents', 'Output', 'Changes'],
+        [
+          'Show the files of the workspace',
+          'Plan',
+          'Usage',
+          'Subagents',
+          'Output',
+          'Changes',
+        ],
       );
 
       // One tab: getting around the tabs is said, and greyed.

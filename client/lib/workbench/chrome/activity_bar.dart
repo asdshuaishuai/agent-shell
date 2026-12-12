@@ -6,11 +6,13 @@ import '../agent_avatar.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
 
-/// The strip of agents at the left of the workbench.
+/// The strip at the left of the workbench: the files of the workspace at
+/// hand, then the agents.
 ///
 /// Picking an agent shows its workspaces and tasks in the sidebar and brings
-/// one of its tasks in front. A mark counts the tasks of an agent that wait
-/// for the user.
+/// one of its tasks in front. Picking the files shows the workspace of the
+/// task at hand as a tree. A mark counts the tasks of an agent that wait for
+/// the user.
 class ActivityBar extends StatelessWidget {
   const ActivityBar({
     super.key,
@@ -18,6 +20,8 @@ class ActivityBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelected,
     required this.onHome,
+    this.filesSelected = false,
+    this.onFiles,
     this.waiting = const {},
     this.open = const {},
   });
@@ -30,6 +34,12 @@ class ActivityBar extends StatelessWidget {
   final String selectedId;
   final ValueChanged<MiniApp> onSelected;
   final VoidCallback onHome;
+
+  /// Whether the sidebar shows the files of the workspace at hand.
+  final bool filesSelected;
+
+  /// Asks it to; null where there is nothing to browse.
+  final VoidCallback? onFiles;
 
   /// Tasks that wait for the user, by mini app id.
   final Map<String, int> waiting;
@@ -46,6 +56,18 @@ class ActivityBar extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 6),
+            Tooltip(
+              message: AppStrings.current.t('workbench.files'),
+              waitDuration: const Duration(milliseconds: 500),
+              child: _FilesItem(selected: filesSelected, onTap: onFiles),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              child: SizedBox(
+                height: 1,
+                child: ColoredBox(color: hairlineColor(context)),
+              ),
+            ),
             for (final agent in agents)
               _ActivityItem(
                 agent: agent,
@@ -62,6 +84,56 @@ class ActivityBar extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The way to the files of the workspace at hand: a line while the sidebar
+/// shows them.
+class _FilesItem extends StatelessWidget {
+  const _FilesItem({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: ActivityBar.width,
+      height: 48,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            children: [
+              if (selected)
+                Positioned(
+                  left: 0,
+                  top: 12,
+                  bottom: 12,
+                  child: Container(
+                    width: 3,
+                    decoration: BoxDecoration(
+                      color: AppColors.cyan,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              Center(
+                child: Icon(
+                  selected ? Icons.folder_open_rounded : Icons.folder_outlined,
+                  size: 22,
+                  color: selected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

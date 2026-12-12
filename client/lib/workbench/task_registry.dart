@@ -10,11 +10,21 @@ import '../services/live_activity_service.dart';
 import 'task_controller.dart';
 import 'workspace_change.dart';
 
-/// What a tab of the workbench holds: a task, or the change to a file that
-/// a task made.
+/// What a tab of the workbench holds: a task, a change the task made to a
+/// file, or a file of the task's workspace.
 sealed class WorkbenchTab {
   /// What the tab strip, the palette and the keys know the tab by.
   String get id;
+}
+
+/// A tab that belongs to a task and goes when the task does: a change it
+/// made to a file, or a file of its workspace.
+sealed class TaskTab extends WorkbenchTab {
+  /// The task whose tab it is.
+  String get taskId;
+
+  /// Where the file is, from the workspace's folder.
+  String get path;
 }
 
 /// A task the workbench keeps open, i.e. one tab.
@@ -325,13 +335,32 @@ class TaskRegistry extends ChangeNotifier {
 }
 
 /// A file's change, shown in a tab of its own.
-class DiffTab implements WorkbenchTab {
+class DiffTab implements TaskTab {
   const DiffTab({required this.id, required this.taskId, required this.file});
 
   @override
   final String id;
 
   /// The task whose change it is: the tab goes when the task does.
+  @override
   final String taskId;
   final WorkspaceFileChange file;
+
+  @override
+  String get path => file.path;
+}
+
+/// A file of a task's workspace as it is on disk, shown in a tab of its own.
+class FileTab implements TaskTab {
+  const FileTab({required this.id, required this.taskId, required this.path});
+
+  @override
+  final String id;
+
+  /// The task whose workspace the file is in: the tab goes when the task does.
+  @override
+  final String taskId;
+
+  @override
+  final String path;
 }

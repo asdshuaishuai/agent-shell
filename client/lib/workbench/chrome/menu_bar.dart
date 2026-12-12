@@ -185,6 +185,7 @@ List<PlatformMenu> menuBarMenus(
         // an item on their right too.
         if (toggles.isNotEmpty) PlatformMenuItemGroup(members: toggles),
         ...items([
+          'files',
           'aux:plan',
           'aux:usage',
           'aux:subagents',
