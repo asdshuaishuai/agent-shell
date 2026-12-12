@@ -17,6 +17,7 @@
 - `GET /workspaces?agent=<id>` — 该 agent 的工作区与任务目录
 - `GET /files?agent=<id>&cwd=<绝对路径>&path=<相对路径>` — 工作区里一个文件夹的条目（只读，给客户端的文件浏览器用）
 - `GET /file?agent=<id>&cwd=<绝对路径>&path=<相对路径>` — 工作区里一个文件的文本（只读）
+- `GET /models?agent=<id>` — 该 agent 的模型由哪些服务商提供、各自的端点（目前只有 StepCode 能回答，别的 agent 回空列表）
 - `WS /<agent>?cwd=<绝对路径>&session=<id>` — 选工作区 / 恢复任务
 - `WS /register` — 插件把自己的 agent 注册进已经在运行的 hub
 
@@ -116,6 +117,7 @@ node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,
 - **子进程隔离**：Agent 进程的环境变量里不带 bridge token 与 TLS 私钥（`agentEnv`），被 `npx` 下载下来的 shim 拿不到能冒充插件的凭证。
 - **工作区约束**：`?cwd=` 只接受 `/workspaces` 已经列出的目录，没列出的一律拒绝（关闭码 1013），不会再悄悄回退到别的目录；目录已被删除时同样拒绝启动。开发调试需要任意目录时设 `AGENT_SHELL_ALLOW_ANY_CWD=1`。
 - **工作区文件只读**（`core/files.mjs`）：`/files` 与 `/file` 只回答该 agent 目录里有登记的工作区，也就是它 `/workspaces` 回答里的 `defaultCwd` 和各个 `cwd`（3 秒内的回答会被记住，不为此再问一遍 agent）。`cwd` 不是其中之一时回 403；`path` 里的 `..` 和绝对路径，以及指到工作区外面的符号链接，都按不存在处理（404）：每一段路径都先解析成磁盘上的真实路径，再判断是否仍在工作区里。不进入 `.git`、`.svn`、`.hg`、`node_modules`、`Pods`、`.dart_tool` 这类工具自己的目录；不显示 `.env`、`.npmrc`、`.netrc`、`id_rsa`、`*.pem` / `*.key`、`credentials*`、`service-account*.json` 这类用来放凭证的文件（`.env.example` / `.sample` / `.template` 这类模板可以读）。单个文件最多给前 1 MiB，二进制文件只说明是二进制，不给内容；一个文件夹最多列 2000 项；agent 插件没应答时回 504。这两个接口同样要带 token，同样受 Origin / Host 校验。
+- **模型端点不带凭证**（`core/models.mjs`）：`/models` 只回答每个服务商的 `id`、`baseUrl`、`api` 和模型 id。StepCode 适配器为此读它的 `models.json`（依次找 `AGENT_SHELL_STEP_AGENT_DIR`、`~/.stepcode/agent/models.json`、`~/.stepcode/models.json`），那个文件里的 `apiKey`、`headers` 一概不出适配器，无论是字面量、`$环境变量` 还是 `!命令`；端点的查询串里若夹着 `api_key=` 这类参数，也会被替换成 `***`。文件读不到或不是合法 JSON 时回空列表，不回错误。这个接口同样要带 token。
 - **响应最小化**：`/health` 不再返回 pid、bin、agentDir、cwd；HTTP 500 只返回 `internal error`；debug 日志不记录帧内容。
 - **日志脱敏**：所有经 `createLogger` 的输出、MCP 工具的错误文本、`status` 命令的错误文本都先过 `core/redact.mjs`：`Authorization: Bearer/Basic …`、`token=` / `api_key=` / JSON 里的同名键、`sk-…` / `ghp_…` / `AKIA…` / `AIza…` / JWT 都会被替换成 `***`。
 - **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 与 ACP stdio 单行 4 MiB（超限的行被丢弃，其后的正常消息不受影响）、写往 Agent 的 stdin 积压 4 MiB；超限直接关闭连接。
@@ -129,7 +131,7 @@ node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,
 node --test plugins/test
 ```
 
-不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，一条从 HTTP / WebSocket 入口一路到子进程的端到端用例，以及客户端中途离开后不占 Agent 会话名额的用例（共 96 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，一条从 HTTP / WebSocket 入口一路到子进程的端到端用例，以及客户端中途离开后不占 Agent 会话名额的用例（共 100 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。模型端点接口有用例守住：服务商的三种凭证写法都不出现在回答里，带 token 才能问，不能当 WebSocket 升级。
 
 ## 已验证（本机实测）
 

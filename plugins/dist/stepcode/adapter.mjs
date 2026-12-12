@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open, readdir, stat } from "node:fs/promises";
+import { open, readFile, readdir, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 
 import { finalizeWorkspaces, groupSessionsByCwd } from "./core/catalog.mjs";
@@ -371,6 +371,54 @@ class StepHost extends Host {
   }
 }
 
+/** The most that is read of a `models.json`: it names providers, it is not a database. */
+const MAX_MODELS_BYTES = 1024 * 1024;
+
+/**
+ * Where StepCode's models are served from, as its `models.json` says.
+ *
+ * That file is where custom providers live, with the credentials to reach
+ * them, so it is read for one thing: each provider's id, endpoint, API and
+ * model ids. It is looked for where StepCode keeps it and where its
+ * documentation puts it; the first found stands, and one that cannot be read
+ * says nothing.
+ */
+async function readModelProviders(config) {
+  const home = homeDir();
+  const files = [
+    join(config.agentDir, "models.json"),
+    ...(home ? [join(home, ".stepcode", "models.json")] : []),
+  ];
+  for (const file of files) {
+    let raw;
+    try {
+      if ((await stat(file)).size > MAX_MODELS_BYTES) return [];
+      raw = await readFile(file, "utf8");
+    } catch {
+      continue; // Not there; the next place is asked.
+    }
+    let root;
+    try {
+      root = JSON.parse(raw);
+    } catch {
+      return []; // StepCode cannot load it either.
+    }
+    const providers = root?.providers;
+    if (!providers || typeof providers !== "object" || Array.isArray(providers)) {
+      return [];
+    }
+    return Object.entries(providers).map(([id, provider]) => ({
+      id,
+      baseUrl: provider?.baseUrl ?? null,
+      api: provider?.api ?? null,
+      models: (Array.isArray(provider?.models) ? provider.models : []).map((model) =>
+        model && typeof model === "object" ? model.id : model,
+      ),
+    }));
+  }
+  return [];
+}
+
 // ---------------------------------------------------------------------------
 
 export function createStepAdapter({ log }) {
@@ -482,6 +530,10 @@ export function createStepAdapter({ log }) {
         maxHosts: config.maxHosts,
         hosts: pool.list(),
       };
+    },
+
+    async modelProviders() {
+      return readModelProviders(config);
     },
 
     close() {

@@ -4,6 +4,7 @@ import { createAuth, isLoopbackHost } from "./auth.mjs";
 import { envFlag, envInt, envStr, homeDir } from "./env.mjs";
 import { fileRoutes } from "./files.mjs";
 import { createLogger } from "./log.mjs";
+import { modelRoutes } from "./models.mjs";
 import { BYE, CLOSE, HEALTH, HELLO, OPEN, REGISTER_PATH, TEXT, WELCOME, WORKSPACES } from "./protocol.mjs";
 import { startServer } from "./server.mjs";
 
@@ -287,6 +288,15 @@ export async function startHub(options = {}) {
 
   const files = fileRoutes({ rootsOf, log });
 
+  // Where an agent's models are served from, as its plugin knows. A plugin
+  // that registered over /register is not asked: nothing is defined for it.
+  async function providersOf(entry) {
+    if (!entry.adapter) return [];
+    return (await entry.adapter.modelProviders?.()) ?? [];
+  }
+
+  const models = modelRoutes({ providersOf, log });
+
   async function handleHttp(url) {
     if (url.pathname === "/health") {
       const agents = {};
@@ -351,12 +361,22 @@ export async function startHub(options = {}) {
       }
       return files(url, entry);
     }
+    if (url.pathname === "/models") {
+      const entry = findEntry(url);
+      if (!entry) {
+        return {
+          status: 404,
+          body: { ok: false, error: "unknown agent; add ?agent=<id>", agents: agentIds() },
+        };
+      }
+      return models(url, entry);
+    }
     return null;
   }
 
   function handleUpgrade(url) {
     // HTTP catalogs are not WebSocket endpoints even when they carry ?agent=.
-    const httpOnly = ["/health", "/workspaces", "/files", "/file"];
+    const httpOnly = ["/health", "/workspaces", "/files", "/file", "/models"];
     if (httpOnly.includes(url.pathname)) {
       return { accept: false };
     }
