@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { createAuth, isLoopbackHost } from "./auth.mjs";
 import { envFlag, envInt, envStr, homeDir } from "./env.mjs";
+import { fileRoutes } from "./files.mjs";
 import { createLogger } from "./log.mjs";
 import { BYE, CLOSE, HEALTH, HELLO, OPEN, REGISTER_PATH, TEXT, WELCOME, WORKSPACES } from "./protocol.mjs";
 import { startServer } from "./server.mjs";
@@ -10,6 +11,8 @@ export const VERSION = "1.0.0";
 export const DEFAULT_PORT = 8790;
 
 const ASK_TIMEOUT_MS = 30000;
+/** How long an agent's list of workspaces stands before it is asked for again. */
+const CATALOG_STANDS_MS = 3000;
 
 /**
  * One plugin process registered with this hub.
@@ -172,6 +175,8 @@ class HubLink {
  *   WS  /register           a plugin registers its agent with this hub
  *   GET /health             hub + every agent it serves
  *   GET /workspaces?agent=  workspace/task catalog of one agent
+ *   GET /files?agent=&cwd=&path=   one folder of a workspace, read-only
+ *   GET /file?agent=&cwd=&path=    one file of a workspace, read-only
  *
  * Agents come from two places: adapters created in this process, and plugins
  * that registered over /register because the port was already taken.
@@ -253,6 +258,35 @@ export async function startHub(options = {}) {
 
   let endpoint = (secure ? "wss://" : "ws://") + host + ":" + port;
 
+  // The folders an agent's tasks run in, as far as the hub knows them. A
+  // plugin that registered over /register is asked; what it said stands a
+  // moment, so a folder opened in the browser does not ask again each time.
+  const catalogs = new Map();
+
+  async function rootsOf(entry) {
+    const id = entry.adapter ? entry.adapter.id : entry.link.agent.id;
+    const known = catalogs.get(id);
+    if (known && Date.now() - known.at < CATALOG_STANDS_MS) return known.roots;
+    let body = null;
+    try {
+      body = entry.adapter ? await entry.adapter.workspacesPayload() : await entry.link.workspaces();
+    } catch {
+      // Asked again next time; what was said before stands.
+    }
+    if (!body || typeof body !== "object") return known?.roots ?? null;
+    const roots = [
+      ...new Set(
+        [body.defaultCwd, ...(body.workspaces ?? []).map((workspace) => workspace?.cwd)].filter(
+          (cwd) => typeof cwd === "string" && cwd !== "",
+        ),
+      ),
+    ];
+    catalogs.set(id, { at: Date.now(), roots });
+    return roots;
+  }
+
+  const files = fileRoutes({ rootsOf, log });
+
   async function handleHttp(url) {
     if (url.pathname === "/health") {
       const agents = {};
@@ -307,12 +341,23 @@ export async function startHub(options = {}) {
       }
       return { body: publicWorkspaces(body) };
     }
+    if (url.pathname === "/files" || url.pathname === "/file") {
+      const entry = findEntry(url);
+      if (!entry) {
+        return {
+          status: 404,
+          body: { ok: false, error: "unknown agent; add ?agent=<id>", agents: agentIds() },
+        };
+      }
+      return files(url, entry);
+    }
     return null;
   }
 
   function handleUpgrade(url) {
     // HTTP catalogs are not WebSocket endpoints even when they carry ?agent=.
-    if (url.pathname === "/health" || url.pathname === "/workspaces") {
+    const httpOnly = ["/health", "/workspaces", "/files", "/file"];
+    if (httpOnly.includes(url.pathname)) {
       return { accept: false };
     }
     if (url.pathname === REGISTER_PATH) {
