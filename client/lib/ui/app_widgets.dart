@@ -593,7 +593,8 @@ class PanelTab {
 /// The tabs along the top of a docked panel, each with how much it holds.
 ///
 /// Where the tabs would not fit with their names, they shrink to their icon
-/// and count.
+/// and count. A long name among short ones takes what the short ones leave,
+/// where that is room for every name whole.
 class PanelTabs extends StatelessWidget {
   const PanelTabs({
     super.key,
@@ -622,12 +623,20 @@ class PanelTabs extends StatelessWidget {
         final share = constraints.maxWidth / tabs.length;
         final named = tabs.length <= 3 && share >= 72;
         final withIcon = !named || share >= 108;
+        // Null where each takes an equal share.
+        final widths = _widths(
+          context,
+          room: constraints.maxWidth,
+          named: named,
+          withIcon: withIcon,
+        );
         return SizedBox(
           height: height,
           child: Row(
             children: [
-              for (final tab in tabs)
-                Expanded(
+              for (final (i, tab) in tabs.indexed)
+                _TabBox(
+                  width: widths?[i],
                   child: Tooltip(
                     message: tab.label,
                     child: Semantics(
@@ -709,6 +718,68 @@ class PanelTabs extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// What each tab takes to say all of it, with what is left shared out
+  /// equally. Null where an equal share of [room] cuts no name, or where the
+  /// names do not fit whole however [room] is shared.
+  List<double>? _widths(
+    BuildContext context, {
+    required double room,
+    required bool named,
+    required bool withIcon,
+  }) {
+    if (!named) return null;
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double text(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: 1,
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // As wide as the selected tab says it: the widest it is drawn.
+    final label = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    final count = theme.textTheme.labelSmall?.copyWith(fontFamily: 'monospace');
+    final wanted = [
+      for (final tab in tabs)
+        (named && !withIcon ? 10.0 : 16.0) +
+            (withIcon ? 15 + (named ? 6 : 0) : 0) +
+            text(tab.label, label) +
+            (tab.count > 0 ? 5 + text('${tab.count}', count) : 0),
+    ];
+    final share = room / tabs.length;
+    final whole = wanted.reduce((sum, width) => sum + width);
+    if (wanted.every((width) => width <= share) || whole > room) return null;
+    final spare = (room - whole) / tabs.length;
+    return [for (final width in wanted) width + spare];
+  }
+}
+
+/// A tab's place in the row: an equal share, or as wide as it was given.
+class _TabBox extends StatelessWidget {
+  const _TabBox({required this.child, this.width});
+
+  final Widget child;
+
+  /// Null for an equal share of what is left.
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = this.width;
+    return width == null
+        ? Expanded(child: child)
+        : SizedBox(width: width, child: child);
   }
 }
 
