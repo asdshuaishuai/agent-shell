@@ -119,7 +119,7 @@ node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,
 - **响应最小化**：`/health` 不再返回 pid、bin、agentDir、cwd；HTTP 500 只返回 `internal error`；debug 日志不记录帧内容。
 - **日志脱敏**：所有经 `createLogger` 的输出、MCP 工具的错误文本、`status` 命令的错误文本都先过 `core/redact.mjs`：`Authorization: Bearer/Basic …`、`token=` / `api_key=` / JSON 里的同名键、`sk-…` / `ghp_…` / `AKIA…` / `AIza…` / JWT 都会被替换成 `***`。
 - **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 与 ACP stdio 单行 4 MiB（超限的行被丢弃，其后的正常消息不受影响）、写往 Agent 的 stdin 积压 4 MiB；超限直接关闭连接。
-- **进程收尾**：Agent 自己退出、启动失败或堵住 stdin 时，host 只上报一次并回收进程；延迟 SIGKILL 只在该进程确实还活着时才发（pid 已被别的进程复用时不会误杀）；客户端在解析工作区期间断开时不会留下孤儿进程。
+- **进程收尾**：Agent 自己退出、启动失败或堵住 stdin 时，host 只上报一次并回收进程；延迟 SIGKILL 只在该进程确实还活着时才发（pid 已被别的进程复用时不会误杀）；客户端在解析工作区期间断开时不会留下孤儿进程；客户端没发 close 帧就消失（被强制结束、断网）时，桥接一听到连接结束就把它记为已断开并收回它的会话名额，不会一直占着 Agent 的进程上限。
 
 客户端会在保存非 loopback 的 `ws://` / `http://` 目标前弹出未加密确认。token 保存在客户端的系统安全存储里（iOS Keychain，macOS 为应用支持目录下的 `0600` 文件），按「主机:端口」区分，以 `Authorization: Bearer` 发送：桌面端连接本机 loopback 桥接时自动读取 `bridge-token`，手机端在添加对话框的 Token 栏粘贴一次即可。桥接拒绝 token（401 / 403）时，会话页直接给出「更新 token」入口。
 
@@ -129,7 +129,7 @@ node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,
 node --test plugins/test
 ```
 
-不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例（共 94 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，一条从 HTTP / WebSocket 入口一路到子进程的端到端用例，以及客户端中途离开后不占 Agent 会话名额的用例（共 96 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。
 
 ## 已验证（本机实测）
 

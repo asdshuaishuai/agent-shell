@@ -168,6 +168,18 @@ test("a close frame is reported exactly once and later reads are ignored", () =>
   assert.equal(closes(), 1);
 });
 
+test("a client that only shuts its half down is gone, not held", () => {
+  // An app that is killed, or loses its network, sends no close frame: the
+  // hub hears only the end of what the client had to say, and no `close`
+  // comes until it ends its own half.
+  const { socket, closes } = peerWith();
+  socket.emit("end");
+  assert.equal(socket.ended, true, "the hub ends its own half in answer");
+  assert.equal(closes(), 1, "and lets go of the peer, once");
+  socket.emit("close");
+  assert.equal(closes(), 1);
+});
+
 test("send writes an unmasked server frame", () => {
   const { socket, peer } = peerWith();
   peer.send("hello client");

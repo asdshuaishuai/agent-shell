@@ -189,6 +189,11 @@ function startNodeServer({
         onText: (text) => dispatch(peer, text),
         onClose: () => {
           if (!peer || peer.closed) return;
+          // The adapter binds `onClose` only once it has resolved the client's
+          // workspace, which takes a round trip. A client that is gone before
+          // that must still read as closed, or a host is started for it and
+          // never freed.
+          peer.closed = true;
           peer.onClose?.();
         },
       });

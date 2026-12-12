@@ -79,6 +79,22 @@ export class WsPeer {
     socket.on("data", (chunk) => this.#onData(chunk));
     socket.on("close", () => this.#closed());
     socket.on("error", () => this.#closed());
+    // A client that goes without a close frame, because it was killed or lost
+    // its network, only shuts its own half of the connection down. No `close`
+    // follows until this side ends its half too, and until then the peer
+    // stays attached: the task's host is never free again, and an agent that
+    // keeps a few hosts soon refuses every new task.
+    socket.on("end", () => this.#ended());
+  }
+
+  #ended() {
+    if (this.closed) return;
+    try {
+      this.socket.end();
+    } catch {
+      // Already gone.
+    }
+    this.#closed();
   }
 
   #onData(chunk) {
