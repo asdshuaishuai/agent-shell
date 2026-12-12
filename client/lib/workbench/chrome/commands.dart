@@ -250,6 +250,8 @@ List<WorkbenchCommand> workbenchCommands(
             'aux:$pane',
             s.t(key),
             WorkbenchCommandGroup.view,
+            // The panel below has one by the same name.
+            detail: pane == 'subagents' ? s.t('workbench.inAux') : null,
             run: () => workbench.setLayout(
               (current) => current.copyWith(auxOpen: true, auxPane: pane),
             ),
@@ -264,6 +266,7 @@ List<WorkbenchCommand> workbenchCommands(
           'bottom:$pane',
           s.t(key),
           WorkbenchCommandGroup.view,
+          detail: pane == 'subagents' ? s.t('workbench.inBottom') : null,
           run: () => workbench.setLayout(
             (current) => current.copyWith(bottomOpen: true, bottomPane: pane),
           ),

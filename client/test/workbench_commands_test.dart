@@ -130,6 +130,16 @@ void main() {
     );
   });
 
+  test('the two subagent panes say where they open', () {
+    final s = AppStrings.current;
+    // The same name and the same list; only the place tells them apart.
+    expect(byId('aux:subagents').label, byId('bottom:subagents').label);
+    expect(byId('aux:subagents').detail, s.t('workbench.inAux'));
+    expect(byId('bottom:subagents').detail, s.t('workbench.inBottom'));
+    expect(byId('aux:plan').detail, isNull);
+    expect(byId('bottom:output').detail, isNull);
+  });
+
   test('a second tab can be shown beside the one in front', () async {
     final first = await open();
     await open();
