@@ -6,6 +6,7 @@ import '../models/mini_app.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import 'layout_store.dart';
+import 'recent_tasks.dart';
 import 'task_registry.dart';
 import 'workspace_change.dart';
 
@@ -21,8 +22,11 @@ class WorkbenchController extends ChangeNotifier {
     this.agents = const [],
     TaskRegistry? registry,
     LayoutStore? layoutStore,
+    RecentTasksStore? recentStore,
   }) : registry = registry ?? TaskRegistry(),
-       layoutStore = layoutStore ?? LayoutStore.inMemory() {
+       layoutStore = layoutStore ?? LayoutStore.inMemory(),
+       recentStore = recentStore ?? RecentTasksStore.inMemory() {
+    _ownsRecent = recentStore == null;
     this.registry.addListener(_onRegistryChanged);
     this.layoutStore.addListener(_notify);
   }
@@ -31,6 +35,12 @@ class WorkbenchController extends ChangeNotifier {
   final List<MiniApp> agents;
   final TaskRegistry registry;
   final LayoutStore layoutStore;
+
+  /// The tasks the user had in front of them, as the start page lists them.
+  final RecentTasksStore recentStore;
+
+  /// Whether [recentStore] was made here, and is this one's to let go of.
+  late bool _ownsRecent;
 
   bool _disposed = false;
 
@@ -272,6 +282,38 @@ class WorkbenchController extends ChangeNotifier {
 
   // ---------------------------------------------------------------------------
 
+  /// The task last put down as recent, and how it read then.
+  TaskEntry? _recentTask;
+  String? _recentRead;
+
+  /// Puts the task in front first among the recent tasks once it is known
+  /// where it lives, and again when what is known of it changes.
+  void _remember() {
+    final entry = registry.active;
+    if (entry == null) return;
+    final selection = entry.controller.selection;
+    final read = selection == null
+        // Nothing is known of where the task lives yet.
+        ? ''
+        : '${selection.cwd}|${selection.sessionId}|${selection.taskTitle}';
+    if (read.isEmpty) return;
+    if (identical(entry, _recentTask) && read == _recentRead) return;
+    _recentTask = entry;
+    _recentRead = read;
+    final app = entry.controller.app;
+    recentStore.touch(
+      RecentTask(
+        agentId: app.id,
+        agentName: app.name,
+        cwd: selection?.cwd ?? '',
+        workspaceName: selection?.workspaceName ?? '',
+        sessionId: selection?.sessionId,
+        title: entry.title,
+        lastUsed: entry.lastUsed,
+      ),
+    );
+  }
+
   /// Lets the registry's change be this one's, and keeps what depends on
   /// which tasks are open: diff tabs, and tasks that finished connecting.
   void _onRegistryChanged() {
@@ -291,6 +333,7 @@ class WorkbenchController extends ChangeNotifier {
       }
     }
     _connecting.removeWhere((id, _) => !open.contains(id));
+    _remember();
     _notify();
   }
 
@@ -299,6 +342,8 @@ class WorkbenchController extends ChangeNotifier {
   /// Ends every task and writes the arrangement down; call once the page is
   /// gone.
   Future<void> close() async {
+    // The task in front is the one to pick up next time.
+    _remember();
     await layoutStore.flush();
     await registry.closeAll();
   }
@@ -313,6 +358,7 @@ class WorkbenchController extends ChangeNotifier {
     registry.removeListener(_onRegistryChanged);
     layoutStore.removeListener(_notify);
     layoutStore.dispose();
+    if (_ownsRecent) recentStore.dispose();
     super.dispose();
   }
 }

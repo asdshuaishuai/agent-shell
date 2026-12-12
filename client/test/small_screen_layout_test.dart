@@ -66,7 +66,12 @@ void main() {
     // Dismiss the sheet, then open the unified connect sheet.
     Navigator.of(tester.element(find.text('Open'))).pop();
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 1200));
+    // Back to the top, however far down the page now reaches.
+    await tester.scrollUntilVisible(
+      find.byTooltip('Add'),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add'));
     await tester.pumpAndSettle();

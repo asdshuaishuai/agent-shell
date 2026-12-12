@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/locale_controller.dart';
 import '../models/mini_app.dart';
+import '../models/workspace_selection.dart';
+import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
 import '../services/icon_resolver.dart';
 import '../services/local_agents.dart';
@@ -15,6 +17,7 @@ import '../services/scan_payload.dart';
 import 'add_dialogs.dart';
 import 'scan_page.dart';
 import '../ui/adaptive_input.dart';
+import '../ui/adaptive_layout.dart';
 import '../ui/app_background.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_widgets.dart';
@@ -23,11 +26,25 @@ import '../widgets/connect_sheet.dart';
 import '../widgets/connect_tile.dart';
 import '../widgets/insecure_transport_dialog.dart';
 import '../widgets/mini_app_card.dart';
+import 'workspace_picker_sheet.dart' show showWorkspacePicker;
+import '../workbench/recent_tasks.dart';
 import '../workbench/workbench_page.dart';
+import 'recent_tasks_section.dart';
 import 'web_mini_app_page.dart';
 
+/// Where the app starts: the tasks left open, and the agents and apps to
+/// start of.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
+  /// What the page lists while it shows fixed data, or under test, in place
+  /// of the agents and apps that were kept. The store lists them as they are
+  /// and writes nothing. Null in normal use.
+  static List<MiniApp>? debugApps;
+
+  /// What was left open, in place of what was kept. The page disposes it, so
+  /// a test gives a new one each time. Null in normal use.
+  static RecentTasksStore? debugRecent;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -40,6 +57,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   final MiniAppStore _store = MiniAppStore();
+
+  /// The tasks the user had in front of them, once read.
+  RecentTasksStore? _recent;
+
   final Set<String> _iconAttempts = {};
   final List<MiniApp> _openWebApps = [];
   String? _activeWebId;
@@ -48,7 +69,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_store.load().then((_) => _backfillIcons()));
+    final fixed = HomePage.debugApps;
+    if (fixed == null) {
+      unawaited(_store.load().then((_) => _backfillIcons()));
+    } else {
+      // Fixed data has the icons it has.
+      _store.adopt(fixed);
+    }
+    final fixedRecent = HomePage.debugRecent;
+    if (fixedRecent == null) {
+      unawaited(_readRecent());
+    } else {
+      _recent = fixedRecent;
+    }
     if (_previewConnectSheet) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showConnectSheet();
@@ -60,7 +93,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _store.dispose();
+    _recent?.dispose();
     super.dispose();
+  }
+
+  /// Reads the recent tasks, and keeps the one store for as long as the start
+  /// page is up: the workbench puts its tasks down in the same one.
+  Future<void> _readRecent() async {
+    final store = await RecentTasksStore.load();
+    if (!mounted) {
+      store.dispose();
+      return;
+    }
+    setState(() => _recent = store);
   }
 
   @override
@@ -113,6 +158,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
 
+    await _pushWorkbench(app);
+  }
+
+  /// Opens the workbench on [app], in [selection] when said where to start.
+  Future<void> _pushWorkbench(
+    MiniApp app, {
+    WorkspaceSelection? selection,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => WorkbenchPage(
@@ -125,9 +178,68 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   other.acp != null)
                 other,
           ],
+          initialSelection: selection,
+          recentStore: _recent,
         ),
       ),
     );
+  }
+
+  /// Whether a task can be started of [app] at all.
+  static bool _isAgent(MiniApp app) =>
+      app.kind == MiniAppKind.acp && app.acp != null;
+
+  /// The agent a recent task was started of.
+  MiniApp? _agentOf(String agentId) =>
+      _store.apps.where((app) => app.id == agentId).firstOrNull;
+
+  /// Goes back into a task the user had in front of them.
+  Future<void> _openRecent(RecentTask task) async {
+    final app = _agentOf(task.agentId);
+    if (app == null || app.kind != MiniAppKind.acp || app.acp == null) return;
+    unawaited(Haptics.tap());
+    unawaited(_ensureIcon(app));
+    await _pushWorkbench(
+      app,
+      selection: task.cwd.isEmpty
+          ? null
+          : WorkspaceSelection(
+              cwd: task.cwd,
+              workspaceName: task.workspaceName,
+              sessionId: task.sessionId,
+              taskTitle: task.title,
+            ),
+    );
+  }
+
+  /// Starts a task of [app] in a workspace the user picks from the ones the
+  /// agent remembers. With none to pick from, the workbench asks its own way.
+  Future<void> _newTaskIn(MiniApp app) async {
+    unawaited(Haptics.tap());
+    final spec = app.acp;
+    final bridge = spec == null
+        ? null
+        : BridgeAgent.forTransport(spec.transport);
+    AgentWorkspaceIndex? index;
+    if (spec != null && bridge != null) {
+      try {
+        index = await AgentWorkspaceClient.fetch(spec.target, agent: bridge.id);
+      } on Object {
+        // Out of reach: the workbench will say so when it tries to start.
+        index = null;
+      }
+    }
+    if (!mounted) return;
+    final selection = index == null || index.workspaces.isEmpty
+        ? null
+        : await showWorkspacePicker(context, index: index);
+    if (!mounted) return;
+    // Backing out of the list of workspaces backs out of the whole thing.
+    if (index != null && index.workspaces.isNotEmpty && selection == null) {
+      return;
+    }
+    unawaited(_ensureIcon(app));
+    await _pushWorkbench(app, selection: selection);
   }
 
   void _closeWeb() {
@@ -548,6 +660,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     if (confirmed != true || !mounted) return;
     unawaited(Haptics.warn());
+    // Its tasks are the agent's to keep; only the ways back to them go.
+    _recent?.forgetAgent(app.id);
     await _removeWithUndo(app);
   }
 
@@ -600,6 +714,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     switch (action) {
       case 'open':
         await _open(app);
+      case 'newTask':
+        await _newTaskIn(app);
       case 'rename':
         await _rename(app);
       case 'remove':
@@ -625,9 +741,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               // the list as a dependent of the locale scope; the rows below
               // read the global AppStrings when the builder re-runs.
               LocaleScope.of(context);
+              // Side by side where there is room: what to pick up again, and
+              // what to start of.
+              final wide = useWorkspaceSplit(MediaQuery.sizeOf(context));
+              final recent = _recent;
               return Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
+                  constraints: BoxConstraints(maxWidth: wide ? 1180 : 760),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
                     keyboardDismissBehavior:
@@ -635,19 +755,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     children: [
                       _header(context),
                       const SizedBox(height: 28),
-                      _hero(context, apps.length),
-                      const SizedBox(height: 30),
-                      SectionLabel(
-                        label: AppStrings.current.t('home.miniApps'),
-                        count: '${apps.length}',
-                      ),
-                      const SizedBox(height: 12),
-                      if (apps.isEmpty)
-                        _emptyCard(context)
-                      else
-                        for (final app in apps) _miniAppTile(app),
-                      const SizedBox(height: 6),
-                      _licenseButton(),
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _hero(context, apps.length),
+                                  const SizedBox(height: 30),
+                                  if (recent != null && apps.isNotEmpty)
+                                    RecentTasksSection(
+                                      store: recent,
+                                      agentOf: _agentOf,
+                                      onOpen: _openRecent,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 44),
+                            SizedBox(
+                              width: 420,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: _agentsAndApps(apps),
+                              ),
+                            ),
+                          ],
+                        )
+                      else ...[
+                        _hero(context, apps.length),
+                        const SizedBox(height: 30),
+                        // With nothing to start a task of there is nothing to
+                        // pick up either: the page says how to begin.
+                        if (recent != null && apps.isNotEmpty) ...[
+                          RecentTasksSection(
+                            store: recent,
+                            agentOf: _agentOf,
+                            onOpen: _openRecent,
+                          ),
+                          const SizedBox(height: 30),
+                        ],
+                        ..._agentsAndApps(apps),
+                      ],
                     ],
                   ),
                 ),
@@ -687,6 +838,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// The agents and the apps, as the start page lists them.
+  List<Widget> _agentsAndApps(List<MiniApp> apps) => [
+    SectionLabel(
+      label: AppStrings.current.t('home.miniApps'),
+      count: '${apps.length}',
+    ),
+    const SizedBox(height: 12),
+    if (apps.isEmpty)
+      _emptyCard(context)
+    else
+      for (final app in apps) _miniAppTile(app),
+    const SizedBox(height: 6),
+    _licenseButton(),
+  ];
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
@@ -759,6 +925,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onLongPress: () => _showAppActions(app),
           onRename: () => _rename(app),
           onDelete: () => _delete(app),
+          onNewTask: _isAgent(app) ? () => _newTaskIn(app) : null,
         ),
       ),
     );
@@ -1128,6 +1295,8 @@ class _MiniAppActionsSheet extends StatelessWidget {
 
   final MiniApp app;
 
+  bool get _isAgent => app.kind == MiniAppKind.acp && app.acp != null;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1162,6 +1331,12 @@ class _MiniAppActionsSheet extends StatelessWidget {
             title: Text(s.t('common.open')),
             onTap: () => Navigator.of(context).pop('open'),
           ),
+          if (_isAgent)
+            ListTile(
+              leading: const Icon(Icons.add_comment_outlined),
+              title: Text(s.t('home.newTaskIn')),
+              onTap: () => Navigator.of(context).pop('newTask'),
+            ),
           ListTile(
             leading: const Icon(Icons.drive_file_rename_outline_rounded),
             title: Text(s.t('common.rename')),

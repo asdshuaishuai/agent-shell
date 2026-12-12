@@ -16,6 +16,7 @@ class MiniAppCard extends StatelessWidget {
     required this.onLongPress,
     required this.onRename,
     required this.onDelete,
+    this.onNewTask,
   });
 
   final MiniApp app;
@@ -23,6 +24,10 @@ class MiniAppCard extends StatelessWidget {
   final VoidCallback onLongPress;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+
+  /// Starts a task in a workspace the user picks; null for an app that is
+  /// not an agent.
+  final VoidCallback? onNewTask;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +88,8 @@ class MiniAppCard extends StatelessWidget {
               switch (value) {
                 case 'open':
                   onTap();
+                case 'newTask':
+                  onNewTask!();
                 case 'rename':
                   onRename();
                 case 'delete':
@@ -94,6 +101,11 @@ class MiniAppCard extends StatelessWidget {
                 value: 'open',
                 child: Text(AppStrings.current.t('common.open')),
               ),
+              if (onNewTask != null)
+                PopupMenuItem(
+                  value: 'newTask',
+                  child: Text(AppStrings.current.t('home.newTaskIn')),
+                ),
               PopupMenuItem(
                 value: 'rename',
                 child: Text(AppStrings.current.t('common.rename')),

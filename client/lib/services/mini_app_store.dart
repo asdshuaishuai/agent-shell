@@ -42,6 +42,16 @@ class MiniAppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lists [apps] as they are, read from nowhere: for showing fixed data,
+  /// and under test. Nothing is written until something changes them.
+  void adopt(Iterable<MiniApp> apps) {
+    _apps
+      ..clear()
+      ..addAll(apps);
+    _loaded = true;
+    notifyListeners();
+  }
+
   Future<void> add(MiniApp app) async {
     _apps.add(await _withoutUrlToken(app));
     await _persist();

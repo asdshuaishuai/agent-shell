@@ -2,11 +2,17 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
+import 'package:agent_shell_mvp/l10n/locale_controller.dart';
+import 'package:agent_shell_mvp/models/mini_app.dart';
+import 'package:agent_shell_mvp/pages/home_page.dart';
+import 'package:agent_shell_mvp/services/bridge_agents.dart';
+import 'package:agent_shell_mvp/workbench/recent_tasks.dart';
 import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:agent_shell_mvp/workbench/demo/demo_workbench.dart';
 import 'package:agent_shell_mvp/workbench/shell/compact_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/shell/wide_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/views/file_change_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -213,6 +219,160 @@ void main() {
     await rest(tester);
     await shoot(tester, 'phone-small-panel-light-en', 2);
   });
+
+  // -- The start page --------------------------------------------------------
+
+  /// The start page as someone who has been at work sees it: three agents,
+  /// a web app, and three tasks left open. The page takes them as fixed
+  /// data, so nothing is read from what this machine kept.
+  Future<void> startPage(
+    WidgetTester tester, {
+    required Size size,
+    Brightness brightness = Brightness.light,
+    Locale? locale,
+    double scale = 1,
+    bool firstRun = false,
+  }) async {
+    tester.view.physicalSize = size * scale;
+    tester.view.devicePixelRatio = scale;
+    addTearDown(tester.view.reset);
+    // As the device the size is of would draw it: with a pointer, or a finger.
+    debugDefaultTargetPlatformOverride = scale == 1
+        ? TargetPlatform.macOS
+        : TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    MiniApp agent(BridgeAgent of) => MiniApp(
+      id: of.id,
+      name: of.defaultName,
+      kind: MiniAppKind.acp,
+      accentHex: of.accentHex,
+      acp: AcpSpec(
+        transport: of.transport,
+        target: 'ws://127.0.0.1:8799${of.path}',
+      ),
+    );
+    const docs = MiniApp(
+      id: 'docs',
+      name: 'Agent Shell docs',
+      kind: MiniAppKind.web,
+      accentHex: '#4F46E5',
+      web: WebSpec(
+        transport: WebTransportKind.direct,
+        url: 'https://asdshuaishuai.github.io/agent-shell/',
+      ),
+    );
+    final now = DateTime.now();
+    const left = [
+      ('step', 'StepCode', 'agent-shell', 'Add a panel above the composer', 12),
+      (
+        'claude',
+        'Claude Code',
+        'agent-shell',
+        'Review how the bridge token is kept',
+        190,
+      ),
+      ('mcode', 'MiniMax Code', 'deeporca', 'Fix the mobile nav overlap', 1560),
+    ];
+    HomePage.debugApps = firstRun
+        ? const []
+        : [
+            for (final of in [
+              BridgeAgent.step,
+              BridgeAgent.mcode,
+              BridgeAgent.claude,
+            ])
+              agent(of),
+            docs,
+          ];
+    HomePage.debugRecent = RecentTasksStore.inMemory([
+      if (!firstRun)
+        for (final (index, (id, name, folder, title, minutes)) in left.indexed)
+          RecentTask(
+            agentId: id,
+            agentName: name,
+            cwd: '/Users/dev/$folder',
+            workspaceName: folder,
+            sessionId: 's-${index + 1}',
+            title: title,
+            lastUsed: now.subtract(Duration(minutes: minutes)),
+          ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        themeMode: brightness == Brightness.dark
+            ? ThemeMode.dark
+            : ThemeMode.light,
+        locale: locale,
+        supportedLocales: const [
+          Locale('en'),
+          Locale('zh'),
+          Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        ],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) {
+          AppStrings.current = AppStrings.of(context);
+          return child!;
+        },
+        home: RepaintBoundary(
+          key: shotKey,
+          child: LocaleScope(
+            controller: LocaleController(),
+            child: const HomePage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The icons of the agents are decoded off the clock a test keeps.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the start page, 1440 by 900', (tester) async {
+    await startPage(tester, size: const Size(1440, 900));
+    await shoot(tester, 'start-1440-light-en', 1);
+  });
+
+  testWidgets('the start page, 1180 by 800', (tester) async {
+    await startPage(tester, size: const Size(1180, 800));
+    await shoot(tester, 'start-1180-light-en', 1);
+  });
+
+  testWidgets('the start page at its smallest, 900 by 640', (tester) async {
+    await startPage(tester, size: const Size(900, 640));
+    await shoot(tester, 'start-900-light-en', 1);
+  });
+
+  testWidgets('the start page on a phone', (tester) async {
+    await startPage(tester, size: const Size(390, 844), scale: 2);
+    await shoot(tester, 'start-phone-light-en', 2);
+  });
+
+  testWidgets('the start page in the dark, in Chinese', (tester) async {
+    await startPage(
+      tester,
+      size: const Size(1440, 900),
+      brightness: Brightness.dark,
+      locale: const Locale('zh'),
+    );
+    await shoot(tester, 'start-1440-dark-zh', 1);
+  });
+
+  testWidgets('the start page before anything was added', (tester) async {
+    await startPage(tester, size: const Size(1440, 900), firstRun: true);
+    await shoot(tester, 'start-first-run-1440-light-en', 1);
+  });
 }
 
 ThemeData _theme(Brightness brightness) {
@@ -228,6 +388,17 @@ ThemeData _theme(Brightness brightness) {
     primaryTextTheme: theme.primaryTextTheme.apply(
       fontFamily: 'Roboto',
       fontFamilyFallback: fallback,
+    ),
+    // A button names the system font of a desktop outright, past what the
+    // theme says, and that font is Roboto here: it is said so, with where
+    // its Chinese is.
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        textStyle: const TextStyle(
+          fontFamily: '.AppleSystemUIFont',
+          fontFamilyFallback: fallback,
+        ),
+      ),
     ),
   );
 }
@@ -250,14 +421,19 @@ Future<void> _loadFonts() async {
   final sdk = Platform.environment['FLUTTER_ROOT'];
   if (sdk != null) {
     final dir = '$sdk/bin/cache/artifacts/material_fonts';
-    await load('Roboto', [
+    final roboto = [
       for (final name in const [
         'Roboto-Regular.ttf',
         'Roboto-Medium.ttf',
         'Roboto-Bold.ttf',
       ])
         '$dir/$name',
-    ]);
+    ];
+    // A desktop names the system font for what it draws itself, buttons
+    // first of all: Roboto stands in for it as it does for a phone.
+    for (final family in ['Roboto', '.AppleSystemUIFont']) {
+      await load(family, roboto);
+    }
     await load('MaterialIcons', ['$dir/MaterialIcons-Regular.otf']);
   }
   await load('ShotCJK', const [

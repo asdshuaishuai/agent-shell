@@ -23,6 +23,7 @@ import 'chrome/menu_bar.dart';
 import '../widgets/subagent_detail.dart';
 import '../widgets/usage_sheet.dart';
 import 'layout_store.dart';
+import 'recent_tasks.dart';
 import 'shell/compact_workbench_shell.dart';
 import 'shell/task_view.dart';
 import 'shell/wide_workbench_shell.dart';
@@ -42,6 +43,8 @@ class WorkbenchPage extends StatefulWidget {
     required this.app,
     this.agents = const [],
     this.initialPrompt,
+    this.initialSelection,
+    this.recentStore,
   });
 
   final MiniApp app;
@@ -51,6 +54,14 @@ class WorkbenchPage extends StatefulWidget {
 
   /// Sent to [app] as soon as its first task has a session.
   final String? initialPrompt;
+
+  /// Where [app]'s first task starts: a workspace for a new task, or one with
+  /// the agent's id of a task to pick up again. Null when the user is asked.
+  final WorkspaceSelection? initialSelection;
+
+  /// Where the tasks in front are put down as recent. The start page, which
+  /// lists them, gives the one it reads; without one the page keeps its own.
+  final RecentTasksStore? recentStore;
 
   /// Replaces the real agents while the page is under test, or shows the
   /// fixed data of the demo. Null in normal use.
@@ -169,6 +180,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           if (other.id != app.id) other,
       ],
       layoutStore: store,
+      recentStore: widget.recentStore,
       registry: TaskRegistry(sessionFactory: WorkbenchPage.debugSessionFactory),
     );
     _workbench = workbench;
@@ -178,7 +190,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (seed != null) {
         await seed(workbench);
       } else {
-        await _openTask(app, prompt: widget.initialPrompt);
+        await _openFromStart(workbench, app);
       }
     } finally {
       // The user may have been asked and backed out of a workbench that
@@ -289,6 +301,34 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
     return (selection: null, target: null);
   }
+
+  /// Opens the task the page was asked for, or asks which one. A task to
+  /// pick up again that the agent no longer has is started over in its
+  /// workspace: as far as can be told, which is not at all while the agent
+  /// is out of reach, in which case it is asked for all the same.
+  Future<void> _openFromStart(
+    WorkbenchController workbench,
+    MiniApp app,
+  ) async {
+    var selection = widget.initialSelection;
+    final asked = selection;
+    if (asked != null && asked.sessionId != null) {
+      final index = await workbench.loadIndex(app);
+      if (!mounted) return;
+      if (index != null && !_hasTask(index, asked.sessionId!)) {
+        selection = WorkspaceSelection(
+          cwd: asked.cwd,
+          workspaceName: asked.workspaceName,
+        );
+      }
+    }
+    await _openTask(app, selection: selection, prompt: widget.initialPrompt);
+  }
+
+  static bool _hasTask(AgentWorkspaceIndex index, String sessionId) =>
+      index.workspaces.any(
+        (workspace) => workspace.sessions.any((task) => task.id == sessionId),
+      );
 
   /// Adds a task of [app] and puts it in front. Without a [selection] the
   /// task starts where [app] points, or where the user picks.
