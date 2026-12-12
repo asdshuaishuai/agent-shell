@@ -259,9 +259,9 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   Future<void> _sendSuggestion(String prompt) async {
-    final input = widget.input;
     if (!_task.canSend) return;
-    input.text = prompt;
+    // Not through the composer: the prompt goes out at once, and the text
+    // the user may be typing stays where it is.
     await _task.send(prompt);
   }
 

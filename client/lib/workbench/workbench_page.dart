@@ -218,7 +218,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final prompt = _pendingPrompts[entry.id];
     if (prompt == null || entry.controller.session == null) return;
     _pendingPrompts.remove(entry.id);
-    _draftFor(entry.id).text = prompt;
+    // Nothing is put in the composer: the message shows in the transcript
+    // like one that was typed and sent, and the composer is left empty.
     unawaited(entry.controller.send(prompt));
   }
 

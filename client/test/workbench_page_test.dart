@@ -3,6 +3,7 @@ import 'package:agent_shell_mvp/models/mini_app.dart';
 import 'package:agent_shell_mvp/services/agent_workspaces.dart';
 import 'package:agent_shell_mvp/workbench/chrome/sidebar.dart';
 import 'package:agent_shell_mvp/workbench/chrome/tab_strip.dart';
+import 'package:agent_shell_mvp/workbench/views/composer.dart';
 import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +109,12 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(sessions.single.prompts, ['hello there']);
+    // Sent is sent: it does not sit in the composer as if it were still to go.
+    final composer = find.descendant(
+      of: find.byType(TaskComposer),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(composer).controller?.text, isEmpty);
   });
 
   testWidgets(
