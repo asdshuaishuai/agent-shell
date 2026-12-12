@@ -123,6 +123,7 @@ void main() {
     expect(socket.sent.map((frame) => frame['method']), [
       'initialize',
       'runtime.supported_models',
+      'query.start',
     ]);
     expect(socket.sent.toString(), isNot(contains('must stay out of the URL')));
   });
@@ -419,7 +420,7 @@ void main() {
     await session.setSetting(AcpSettingIds.thinking, 'high');
     await session.setSetting(AcpSettingIds.permission, 'plan');
     // Nothing runs, so the host is not asked: there is no turn to change.
-    expect(sent('query.'), isEmpty);
+    expect(sent('query.set_'), isEmpty);
     // Each choice is said at once; with nothing running there is no more.
     expect(events.skip(before).whereType<AcpSettings>(), hasLength(3));
     final model = session.settings![AcpSettingIds.model]!;
@@ -608,6 +609,43 @@ void main() {
   );
 
   test(
+    'a change that lands after the turn is over waits for the next one',
+    () async {
+      socket.answerInitialize(models: models);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      await answered();
+
+      final starts = <Map<String, dynamic>>[];
+      socket.onSend = (frame) {
+        final id = frame['id'] as String;
+        switch (frame['method']) {
+          case 'query.start':
+            starts.add(frame);
+            socket.respond(id, {'queryId': 'q_${starts.length}'});
+          case 'query.set_model':
+            // The host has finished the turn; the word of it is still coming.
+            socket.refuse(id, 'SESSION_NOT_FOUND', 'no matching active query');
+        }
+      };
+      await session.sendPrompt('Write hello.md');
+
+      await session.setSetting(AcpSettingIds.model, 'local/llama3.1:8b');
+      final model = session.settings![AcpSettingIds.model]!;
+      expect(model.value, 'local/llama3.1:8b');
+      expect(model.pending, isTrue);
+      expect(model.changing, isFalse);
+
+      await session.sendPrompt('And goodbye.md');
+      expect((starts.last['payload'] as Map)['options'], {
+        'permissionMode': 'default',
+        'hasPermissionCallback': true,
+        'model': 'local/llama3.1:8b',
+      });
+    },
+  );
+
+  test(
     'a choice the host does not offer is refused without being asked',
     () async {
       socket.answerInitialize(models: models);
@@ -634,7 +672,106 @@ void main() {
         session.setSetting(AcpSettingIds.mode, 'plan'),
         refused,
       );
-      expect(sent('query.'), isEmpty);
+      expect(sent('query.set_'), isEmpty);
     },
   );
+
+  // What is in effect before any turn: the host is asked without a turn.
+
+  test(
+    'it has the host say which model is in effect as soon as it connects',
+    () async {
+      socket
+        ..announced = 'teleai/xing4.1-preview'
+        ..answerInitialize();
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      await answered();
+
+      final model = session.settings![AcpSettingIds.model]!;
+      expect(model.value, 'teleai/xing4.1-preview');
+      expect(model.pending, isFalse);
+      expect(model.options, isEmpty);
+    },
+  );
+
+  test(
+    'the query that runs nothing ends no turn, and takes no choice',
+    () async {
+      socket
+        ..announced = 'teleai/xing4.1-preview'
+        ..answerInitialize(models: models, holdAnnouncement: true);
+      final session = await StepSession.connect(app);
+      addTearDown(session.dispose);
+      final events = <AcpEvent>[];
+      final subscription = session.events.listen(events.add);
+      addTearDown(subscription.cancel);
+      await answered();
+      // Chosen before the host has said anything: each still goes with the next turn.
+      await session.setSetting(AcpSettingIds.model, 'local/llama3.1:8b');
+      await session.setSetting(AcpSettingIds.thinking, 'high');
+      await session.setSetting(AcpSettingIds.permission, 'plan');
+
+      socket.answerAnnouncement(socket.announcement!, session: 's_9');
+      await answered();
+      final settings = session.settings!;
+      expect(settings[AcpSettingIds.model]!.value, 'local/llama3.1:8b');
+      expect(settings[AcpSettingIds.model]!.pending, isTrue);
+      expect(settings[AcpSettingIds.thinking]!.pending, isTrue);
+      expect(settings[AcpSettingIds.permission]!.value, 'plan');
+      expect(events.whereType<AcpTurnEnd>(), isEmpty);
+      expect(events.whereType<AcpNotice>(), isEmpty);
+      expect(events.whereType<AcpConnected>().single.sessionId, 's_9');
+      expect(session.sessionId, 's_9');
+
+      // The turn after it is a turn: it takes what was chosen, and ends as one.
+      socket.onSend = (frame) {
+        if (frame['method'] != 'query.start') return;
+        socket.respond(frame['id'] as String, {'queryId': 'q_1'});
+      };
+      await session.sendPrompt('Write hello.md');
+      socket.message('q_1', {
+        'type': 'system',
+        'subtype': 'init',
+        'session_id': 's_9',
+        'model': 'local/llama3.1:8b',
+        'permissionMode': 'plan',
+      });
+      socket.message('q_1', {
+        'type': 'result',
+        'subtype': 'success',
+        'is_error': false,
+      });
+      await answered();
+      expect(events.whereType<AcpTurnEnd>(), hasLength(1));
+      expect(
+        session.settings!.choices.where((choice) => choice.pending),
+        isEmpty,
+      );
+    },
+  );
+
+  test('a prompt waits until the host has said what is in effect', () async {
+    socket.answerInitialize(holdAnnouncement: true);
+    final session = await StepSession.connect(app);
+    addTearDown(session.dispose);
+    await answered();
+    final starts = <Map<String, dynamic>>[];
+    socket.onSend = (frame) {
+      if (frame['method'] != 'query.start') return;
+      starts.add(frame);
+      socket.respond(frame['id'] as String, {'queryId': 'q_1'});
+    };
+
+    final sending = session.sendPrompt('Write hello.md');
+    await answered();
+    expect(starts, isEmpty, reason: 'the host serves one query at a time');
+
+    socket.answerAnnouncement(socket.announcement!);
+    await sending;
+    expect(starts.single['payload'], {
+      'prompt': 'Write hello.md',
+      'options': {'permissionMode': 'default', 'hasPermissionCallback': true},
+    });
+  });
 }

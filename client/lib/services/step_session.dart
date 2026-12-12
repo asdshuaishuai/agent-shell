@@ -82,6 +82,15 @@ class StepSession implements AgentSession {
   /// prompt, since the host only changes them for a turn in flight.
   Set<String> _pendingSettings = {};
 
+  /// The host is saying what is in effect, for a query that runs nothing (see
+  /// [_announce]). What it says until that ends is no turn of the user's.
+  bool _announcing = false;
+  Timer? _announceTimer;
+
+  /// While the host is asked what is in effect: a prompt waits for it, since
+  /// the host serves one query at a time.
+  Future<void>? _announceDone;
+
   /// The settings the host is being asked to change right now.
   final Set<String> _changing = {};
   StreamSubscription<dynamic>? _subscription;
@@ -167,6 +176,43 @@ class StepSession implements AgentSession {
     _initialized = true;
     _saySettings();
     unawaited(_loadModels());
+    unawaited(_announceDone = _announce());
+  }
+
+  /// Has the host say which model is in effect, without a turn: a query
+  /// started without a prompt opens as any turn does, saying so, and ends at
+  /// once. Without it the model stays unsaid until the first prompt.
+  Future<void> _announce() async {
+    // Said from now on: the answer opens the query, and what ends it comes
+    // before anything else of the host's can.
+    _announcing = true;
+    _announceTimer = Timer(const Duration(seconds: 5), _endAnnouncement);
+    try {
+      final response = await _sendRequest(
+        'query.start',
+        const {
+          'prompt': '',
+          'options': {'hasPermissionCallback': true},
+        },
+        sessionId: _sessionId,
+        timeout: const Duration(seconds: 5),
+      );
+      if (response['error'] != null) {
+        _endAnnouncement();
+        return;
+      }
+      final sessionId = _record(response['payload'])['sessionId']?.toString();
+      if (sessionId != null && sessionId.isNotEmpty) _sessionId = sessionId;
+    } on Object {
+      // Unsaid: which model is in effect waits for the first turn.
+      _endAnnouncement();
+    }
+  }
+
+  void _endAnnouncement() {
+    _announceTimer?.cancel();
+    _announceTimer = null;
+    _announcing = false;
   }
 
   /// Asks which models the host can run on. It is a convenience: without the
@@ -179,7 +225,8 @@ class StepSession implements AgentSession {
         timeout: const Duration(seconds: 5),
       );
       if (_disposed || response['error'] != null) return;
-      final listed = _record(response['payload'])['models'];
+      // The list is the answer itself: the host wraps it in nothing.
+      final listed = response['payload'];
       if (listed is! List) return;
       if (listed.isEmpty) return; // Said already: there is none to choose.
       _models = List.unmodifiable([
@@ -508,6 +555,18 @@ class StepSession implements AgentSession {
       // What a turn starts on is what is in effect.
       if (message['subtype'] == 'init') {
         final model = message['model'];
+        if (_announcing) {
+          // Of a query that runs nothing the model is only heard: one waiting
+          // for the next turn goes on waiting, and nothing else is taken.
+          if (model is String &&
+              model.isNotEmpty &&
+              model != _model &&
+              !_pendingSettings.contains(AcpSettingIds.model)) {
+            _model = model;
+            _saySettings();
+          }
+          return;
+        }
         if (model is String && model.isNotEmpty) _model = model;
         final mode = message['permissionMode'];
         if (mode is String && _permissionModes.contains(mode)) {
@@ -579,6 +638,12 @@ class StepSession implements AgentSession {
       return;
     }
     if (type == 'result') {
+      if (_announcing) {
+        // The query that ran nothing is over. No turn of the user's ended,
+        // and nothing was left unsaid.
+        _endAnnouncement();
+        return;
+      }
       _queryId = null;
       _openPermissions.clear();
       if (!_turnHadContent) {
@@ -639,6 +704,10 @@ class StepSession implements AgentSession {
   @override
   Future<void> sendPrompt(String text) async {
     if (!_initialized || _disposed) {
+      throw AcpException(AppStrings.current.t('acp.errorNotConnected'));
+    }
+    await _announceDone;
+    if (_disposed) {
       throw AcpException(AppStrings.current.t('acp.errorNotConnected'));
     }
     _lastError = '';
@@ -720,6 +789,12 @@ class StepSession implements AgentSession {
         timeout: const Duration(seconds: 10),
       );
       if (response['error'] != null) {
+        // The turn ended in the moment between, and its word is still on the
+        // way: nobody was there to ask, so it goes with the next turn.
+        if (_record(response['error'])['code'] == 'SESSION_NOT_FOUND') {
+          _queryId = null;
+          return;
+        }
         if (before != null) _takeBack(before);
         throw AcpException(_errorMessage(response));
       }
@@ -795,6 +870,7 @@ class StepSession implements AgentSession {
 
   void _fail(String message) {
     _lastError = message;
+    _endAnnouncement();
     for (final pending in _pending.values) {
       if (!pending.isCompleted) {
         pending.completeError(AcpException(message));
@@ -818,6 +894,7 @@ class StepSession implements AgentSession {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _announceTimer?.cancel();
     await _subscription?.cancel();
     for (final pending in _pending.values) {
       if (!pending.isCompleted) {

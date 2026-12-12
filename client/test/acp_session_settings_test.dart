@@ -77,14 +77,74 @@ NewSessionResponse fullSession() => NewSessionResponse(
         ],
       ),
     ),
-    // Said once: the agent's list of models stands over a choice of them
-    // among its options.
+    // Said once: the agent's own lists stand over a choice of the same among
+    // its options. Claude Code tells of its mode both ways.
     SessionConfigOption(
       id: 'model',
       name: 'Model',
       currentValue: 'other',
       options: UngroupedSessionConfigSelectOptions(
         options: [SessionConfigSelectOption(value: 'other', name: 'Other')],
+      ),
+    ),
+    SessionConfigOption(
+      id: 'mode',
+      name: 'Mode',
+      currentValue: 'plan',
+      options: UngroupedSessionConfigSelectOptions(
+        options: [SessionConfigSelectOption(value: 'plan', name: 'Plan')],
+      ),
+    ),
+  ],
+);
+
+/// What dsh says: its models are a choice among its options, in two groups,
+/// by the route they go.
+NewSessionResponse dshSession() => NewSessionResponse(
+  sessionId: 's-1',
+  configOptions: [
+    SessionConfigOption(
+      id: 'model',
+      name: 'Model',
+      currentValue: '["deepseek-official","deepseek-v4-flash"]',
+      options: GroupedSessionConfigSelectOptions(
+        groups: [
+          SessionConfigSelectGroup(
+            group: 'deepseek-official',
+            name: 'DeepSeek',
+            options: [
+              SessionConfigSelectOption(
+                value: '["deepseek-official","deepseek-v4-flash"]',
+                name: 'deepseek-v4-flash',
+              ),
+            ],
+          ),
+          SessionConfigSelectGroup(
+            group: 'deepseek-account',
+            name: 'DeepSeek Account',
+            options: [
+              SessionConfigSelectOption(
+                value: '["deepseek-account","deepseek-flash"]',
+                name: 'DeepSeek-V4.1-Flash',
+              ),
+              SessionConfigSelectOption(
+                value: '["deepseek-account","deepseek-v4-pro"]',
+                name: 'DeepSeek-V4-Pro',
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+    SessionConfigOption(
+      id: 'reasoning_effort',
+      name: 'Reasoning effort',
+      currentValue: 'high',
+      options: UngroupedSessionConfigSelectOptions(
+        options: [
+          SessionConfigSelectOption(value: 'low', name: 'Low'),
+          SessionConfigSelectOption(value: 'high', name: 'High'),
+        ],
       ),
     ),
   ],
@@ -275,6 +335,52 @@ void main() {
       await expectLater(session.setSetting('effort', 'max'), refused);
       await expectLater(session.setSetting('never-heard-of', 'x'), refused);
       expect(agent.calls, isEmpty);
+    },
+  );
+
+  test(
+    'the account model preferred at the start is the one shown, and chosen by',
+    () async {
+      opening = dshSession();
+      session = await AcpSession.connect(
+        MiniApp(
+          id: 'dsh',
+          name: 'dsh',
+          kind: MiniAppKind.acp,
+          accentHex: '#0F766E',
+          acp: const AcpSpec(
+            transport: AcpTransportKind.dsh,
+            target: 'ws://127.0.0.1:8799/dsh',
+          ),
+        ),
+      );
+
+      expect(agent.calls.map((call) => call.method), [
+        'session/set_config_option',
+      ]);
+      final model = session.settings![AcpSettingIds.model]!;
+      expect(model.value, '["deepseek-account","deepseek-flash"]');
+      expect(model.options.map((option) => option.group), [
+        'DeepSeek',
+        'DeepSeek Account',
+        'DeepSeek Account',
+      ]);
+      expect(session.settings!['reasoning_effort']!.value, 'high');
+
+      // Another of them goes the way the first one did.
+      await session.setSetting(
+        AcpSettingIds.model,
+        '["deepseek-account","deepseek-v4-pro"]',
+      );
+      expect(agent.calls.last.params, {
+        'sessionId': 's-1',
+        'configId': 'model',
+        'value': '["deepseek-account","deepseek-v4-pro"]',
+      });
+      expect(
+        session.settings![AcpSettingIds.model]!.value,
+        '["deepseek-account","deepseek-v4-pro"]',
+      );
     },
   );
 

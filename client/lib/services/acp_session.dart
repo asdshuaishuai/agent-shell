@@ -603,11 +603,12 @@ class AcpSession implements AgentSession {
     final session = await _connection!.newSession(
       NewSessionRequest(cwd: workspace, mcpServers: const []),
     );
+    _sessionId = session.sessionId;
+    // What the agent said first: preferring a model changes it, and says so.
+    _adoptSettings(session);
     if (_preferDshAccount) {
       await _preferDshAccountModel(session);
     }
-    _sessionId = session.sessionId;
-    _adoptSettings(session);
     _events.add(AcpConnected(session.sessionId));
   }
 
@@ -733,7 +734,8 @@ class AcpSession implements AgentSession {
       );
     }
     final modes = _modes;
-    if (modes != null && modes.availableModes.isNotEmpty) {
+    final hasModes = modes?.availableModes.isNotEmpty ?? false;
+    if (modes != null && hasModes) {
       choices.add(
         AcpSetting(
           id: AcpSettingIds.mode,
@@ -751,10 +753,15 @@ class AcpSession implements AgentSession {
         ),
       );
     }
+    // Said once: where the agent has a list of its own, a choice of the same
+    // among its options is not said again. Claude Code tells of its mode both
+    // ways.
+    final said = {
+      if (hasModels) AcpSettingIds.model,
+      if (hasModes) AcpSettingIds.mode,
+    };
     for (final option in _configOptions) {
-      // Said once: the agent's own list of models stands over a choice of
-      // them among its options.
-      if (hasModels && option.id == AcpSettingIds.model) continue;
+      if (said.contains(option.id)) continue;
       final setting = _settingOf(option);
       if (setting != null) choices.add(setting);
     }
@@ -942,14 +949,20 @@ class AcpSession implements AgentSession {
       }
       if (account == null || option.currentValue == account.value) return;
       try {
-        await connection.setSessionConfigOption(
+        final answer = await connection.setSessionConfigOption(
           SetSessionConfigOptionRequest(
             sessionId: session.sessionId,
             configId: 'model',
             value: account.value,
           ),
         );
-        _setOptionValue(option, account.value);
+        // From the account on, it says, these are the models: said as it
+        // does when the choice is made later.
+        if (answer.configOptions.isNotEmpty) {
+          _configOptions = answer.configOptions;
+        } else {
+          _setOptionValue(option, account.value);
+        }
         _saySettings();
       } on Object {
         // Older dsh builds may not implement config options; keep the

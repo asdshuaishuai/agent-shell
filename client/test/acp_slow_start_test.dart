@@ -138,13 +138,18 @@ void main() {
     // The notice scrolls the timeline, which waits a moment before it does.
     await tester.pump(const Duration(seconds: 1));
 
-    // It connected once, and sent nothing to the agent.
+    // It connected once, and sent the agent no prompt. What it asks without
+    // a turn is only what is in effect, which the host ends by itself.
     expect(
       socket.sent.where((frame) => frame['method'] == 'initialize'),
       hasLength(1),
     );
     expect(
-      socket.sent.where((frame) => frame['method'] == 'query.start'),
+      socket.sent.where(
+        (frame) =>
+            frame['method'] == 'query.start' &&
+            (frame['payload'] as Map)['prompt'] != '',
+      ),
       isEmpty,
     );
     expect(find.text(AppStrings.current.t('acp.starting')), findsNothing);

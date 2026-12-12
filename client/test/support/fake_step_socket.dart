@@ -16,6 +16,14 @@ class FakeStepSocket implements WebSocket {
 
   bool closed = false;
 
+  /// Which model the host says is in effect when asked without a turn; set
+  /// it before [answerInitialize].
+  String? announced;
+
+  /// With [answerInitialize] told to hold it: the request of the query that
+  /// says what is in effect, for the test to answer once it listens.
+  String? announcement;
+
   /// As the SDK host reports it: an MCP server that cannot start.
   static const missingServer =
       "MCP server 'pencil' cannot start: /gone/mcp-server does not exist.";
@@ -31,15 +39,27 @@ class FakeStepSocket implements WebSocket {
 
   /// Reports [notices] first and then answers `initialize`, which is what the
   /// SDK host does when one of its MCP servers could not start. It then
-  /// answers the question of which models there are with [models], which is
-  /// none unless a test says otherwise; null leaves the question open.
+  /// answers the question of which models there are with [models], said as
+  /// the list itself, which is none unless a test says otherwise; null leaves
+  /// the question open. It answers the query that only says what is in effect
+  /// with [announced], or holds that answer when [holdAnnouncement] is set.
   void answerInitialize({
     List<String> notices = const [missingServer],
     List<Map<String, dynamic>>? models = const [],
+    bool holdAnnouncement = false,
   }) {
     onSend = (frame) {
       if (frame['method'] == 'runtime.supported_models' && models != null) {
-        respond(frame['id'] as String, {'models': models});
+        respond(frame['id'] as String, models);
+        return;
+      }
+      if (frame['method'] == 'query.start') {
+        final id = frame['id'] as String;
+        if (holdAnnouncement) {
+          announcement = id;
+        } else {
+          answerAnnouncement(id, model: announced);
+        }
         return;
       }
       if (frame['method'] != 'initialize') return;
@@ -61,7 +81,7 @@ class FakeStepSocket implements WebSocket {
   }
 
   /// Answers the request [replyTo] with [payload].
-  void respond(String replyTo, Map<String, dynamic> payload) {
+  void respond(String replyTo, Object? payload) {
     receive({
       'protocol': 'step-agent-sdk',
       'version': 1,
@@ -69,6 +89,27 @@ class FakeStepSocket implements WebSocket {
       'id': 'res_$replyTo',
       'replyTo': replyTo,
       'payload': payload,
+    });
+  }
+
+  /// Answers the query started without a prompt [request] as the host does:
+  /// it opens, saying which [model] and [session] are in effect, and ends at
+  /// once. Without a session it names none, so nothing of the test's changes.
+  void answerAnnouncement(String request, {String? model, String? session}) {
+    respond(request, {'queryId': 'q_0', 'sessionId': ?session});
+    message('q_0', {
+      'type': 'system',
+      'subtype': 'init',
+      'session_id': ?session,
+      'model': ?model,
+      'permissionMode': 'default',
+    });
+    message('q_0', {
+      'type': 'result',
+      'subtype': 'success',
+      'is_error': false,
+      'num_turns': 0,
+      'result': '',
     });
   }
 
