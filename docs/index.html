@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent Shell — 一个入口，连接所有 Agent</title>
-  <meta name="description" content="Agent Shell：Flutter 客户端 + 原生 Agent 插件桥。统一连接 ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex。">
+  <meta name="description" content="Agent Shell：把编码 Agent 的任务放进同一个工作台。Flutter 客户端 + 原生 Agent 插件桥，支持 ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex，macOS 与 iOS 同一套。">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -26,11 +26,12 @@
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">FLUTTER CLIENT · NATIVE PLUGINS · ACP / STEP SDK</p>
+        <p class="eyebrow">FLUTTER CLIENT · NATIVE PLUGINS · AGENT WORKBENCH</p>
         <h1>一个入口。<br><span>所有 Agent。</span></h1>
         <p class="lead">
-          不内置模型，不重写 Agent。Agent Shell 只负责发现入口、建立连接，
-          把对话、工具、文件改动、计划、子代理和用量渲染成一个统一的小应用。
+          不内置模型，不重写 Agent。Agent Shell 把每个 Agent 的任务放进同一个工作台：
+          对话、工具、文件改动、文件、计划、子代理和用量，在桌面上像 IDE 一样排开，
+          在手机上收进一拉就出的面板。
         </p>
         <div class="actions">
           <a class="button primary" href="https://github.com/asdshuaishuai/agent-shell">查看源码</a>
@@ -43,7 +44,7 @@
         </div>
       </div>
       <div class="hero-shot">
-        <img src="screenshots/subagents-macos.png" alt="Agent Shell 桌面三栏工作区">
+        <img src="screenshots/desk-macos-light.png" alt="Agent Shell 桌面工作台：活动栏、任务侧栏、标签页、计划、输出面板与状态栏" width="1440" height="900">
       </div>
     </section>
 
@@ -51,32 +52,32 @@
       <div class="section-head">
         <p class="eyebrow">为什么是 Agent Shell</p>
         <h2>一个容器，而不是另一个 Agent</h2>
-        <p>每个 Agent 保持自己的进程、登录态和工具循环；客户端只做统一交互层。</p>
+        <p>每个 Agent 保持自己的进程、登录态和工具循环；客户端只做统一的工作台。</p>
       </div>
       <div class="grid">
         <article class="card">
+          <h3>多任务工作台</h3>
+          <p>标签页是真会话，各自保存对话记录和阅读位置。每个 Agent 的在线会话数取它自己报的上限：超出时让最久没碰的空闲任务让出会话，执行中和等待审批的从不让出。</p>
+        </article>
+        <article class="card">
+          <h3>桌面：像 IDE 一样排开</h3>
+          <p>活动栏、任务侧栏、标签页、辅助栏（计划 / 用量 / 子代理）、底部面板（输出 / 文件改动 / 子代理）、状态栏、⌘K 命令面板和菜单栏。宽窄随窗口让位，各栏都能拖拽，并会被记住。</p>
+        </article>
+        <article class="card">
+          <h3>并排与工作区文件</h3>
+          <p>宽 1440 起可以把第二个任务、一处改动或一个文件放到旁边对照着看。工作区的文件在侧栏里只读浏览，按语言高亮开成标签页，任务改过的文件带 A / M / D 标记。</p>
+        </article>
+        <article class="card">
+          <h3>手机：一拉就出</h3>
+          <p>一次只看一个任务。输入框上方的面板停在收起 / 半 / 全三档，键盘弹起时自己让开；改动和文件全屏打开，输入框始终在底部。iPad 横屏就是桌面那一套。</p>
+        </article>
+        <article class="card">
           <h3>本机直连 / 远程桥接</h3>
-          <p>macOS 上 dsh、mcode、Claude、Codex 的 loopback 目标直接走本地 stdio；LAN 和远程才走插件桥接。</p>
-        </article>
-        <article class="card">
-          <h3>一个端口，一个 Agent 一个 path</h3>
-          <p>插件共享 8790，通过 /zcode、/step、/mcode、/dsh、/claude、/codex 区分，支持 hub 与 link 双拓扑。</p>
-        </article>
-        <article class="card">
-          <h3>三栏工作区</h3>
-          <p>左侧任务/工作区，中间 Agent 流，右侧文件改动、操作日志与子代理。窄屏自动收成 64pt 图标栏。</p>
-        </article>
-        <article class="card">
-          <h3>计划与子代理</h3>
-          <p>计划固定在 chat 右上角；子代理在宽屏进日志，竖屏是浮动状态列 + 右侧二级窗口。</p>
-        </article>
-        <article class="card">
-          <h3>用量与剩余</h3>
-          <p>标题栏显示上下文剩余；面板展示已用/上限、百分比和本会话输入/输出/缓存/思考 Token。</p>
+          <p>macOS 上 dsh、mcode、Claude、Codex 的 loopback 目标直接走本地 stdio；LAN 和远程才走插件桥接。一个端口 8790，按 /zcode、/step、/mcode、/dsh、/claude、/codex 区分。</p>
         </article>
         <article class="card">
           <h3>传输安全</h3>
-          <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。</p>
+          <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。文件接口只读、不出工作区、跳过密钥类文件。</p>
         </article>
       </div>
     </section>
@@ -84,33 +85,109 @@
     <section id="screens" class="section">
       <div class="section-head">
         <p class="eyebrow">SCREENS</p>
-        <h2>桌面与移动端一致的心智模型</h2>
-        <p>竖屏保持单列；宽屏展开三栏；计划、子代理、用量在两端使用同一套组件。</p>
+        <h2>从起始页回到没做完的事</h2>
+        <p>截图里的对话是演示数据；布局、面板和交互与真实会话一致。</p>
       </div>
       <div class="gallery">
         <figure class="wide">
-          <img src="screenshots/subagents-macos.png" alt="macOS 三栏工作区与子代理">
-          <figcaption>macOS · 三栏工作区 + 子代理</figcaption>
+          <img src="screenshots/desk-macos-light.png" alt="macOS 工作台" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>macOS · 工作台：活动栏、任务与工作区、标签页、计划、输出面板、状态栏</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/usage-sheet.png" alt="用量与剩余面板">
-          <figcaption>用量与剩余</figcaption>
+          <img src="screenshots/desk-split-light.png" alt="两个任务并排" width="1600" height="1000" loading="lazy" decoding="async">
+          <figcaption>两个任务并排（⌥⌘ \）</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/mcode-ios-chat.png" alt="MiniMax Code iOS">
-          <figcaption>MiniMax Code · iOS</figcaption>
+          <img src="screenshots/desk-file-light.png" alt="工作区文件开成标签页" width="1600" height="1000" loading="lazy" decoding="async">
+          <figcaption>工作区文件开成标签页</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/stepcode-ios-chat.png" alt="StepCode iOS">
-          <figcaption>StepCode · iOS</figcaption>
+          <img src="screenshots/desk-beside-dark.png" alt="文件树与并排看文件" width="1600" height="1000" loading="lazy" decoding="async">
+          <figcaption>文件树 + 并排看文件</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/dsh-ios-chat.png" alt="DeepSeek Harness iOS">
-          <figcaption>DeepSeek Harness · iOS</figcaption>
+          <img src="screenshots/desk-diff-light.png" alt="文件改动" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>文件改动：统一 diff 或前后对照</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/subagents-ios-detail.png" alt="子代理详情">
-          <figcaption>子代理 · 右侧二级窗口</figcaption>
+          <img src="screenshots/desk-usage-dark.png" alt="用量与剩余" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>用量：上下文剩余与本会话 Token</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/desk-palette-light.png" alt="命令面板" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>命令面板 ⌘K：任务、显示、前往</figcaption>
+        </figure>
+      </div>
+
+      <div class="section-head">
+        <h2>起始页与三语界面</h2>
+        <p>最近打开的任务排在最前面；English、简体中文、繁體中文，亮色与暗色。</p>
+      </div>
+      <div class="gallery">
+        <figure>
+          <img src="screenshots/start-macos-light.png" alt="起始页" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>起始页 · 最近的任务与各 Agent 的小应用</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/start-macos-dark-zh.png" alt="起始页，暗色，简体中文" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>起始页 · 暗色 · 简体中文</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/desk-macos-dark-zh.png" alt="工作台，暗色，简体中文" width="1440" height="900" loading="lazy" decoding="async">
+          <figcaption>工作台 · 暗色 · 简体中文</figcaption>
+        </figure>
+      </div>
+
+      <div class="section-head">
+        <h2>手机与 iPad</h2>
+        <p>任务栏、上拉面板、全屏的改动与文件；iPad 横屏用桌面的工作台，竖屏用手机的这一套。</p>
+      </div>
+      <div class="gallery phones">
+        <figure>
+          <img src="screenshots/phone-talk-light.png" alt="手机上的对话" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>对话</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-panel-half-light.png" alt="上拉面板，半" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>面板 · 半</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-panel-full-light.png" alt="上拉面板，全" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>面板 · 全</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-diff-light.png" alt="全屏的文件改动" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>全屏改动</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-files-light.png" alt="工作区文件" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>工作区文件</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-file-light.png" alt="全屏的文件" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>全屏文件</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-drawer-light.png" alt="抽屉：任务与工作区" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>抽屉 · 任务与工作区</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/phone-panel-plan-dark-zh.png" alt="计划，暗色，简体中文" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>计划 · 暗色 · 简体中文</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/start-phone-light.png" alt="起始页，手机" width="780" height="1688" loading="lazy" decoding="async">
+          <figcaption>起始页</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/tablet-portrait-light.png" alt="iPad 竖屏" width="820" height="1180" loading="lazy" decoding="async">
+          <figcaption>iPad 竖屏</figcaption>
+        </figure>
+      </div>
+      <div class="gallery">
+        <figure class="wide">
+          <img src="screenshots/tablet-landscape-light.png" alt="iPad 横屏：桌面的工作台" width="1180" height="820" loading="lazy" decoding="async">
+          <figcaption>iPad 横屏 · 桌面的工作台</figcaption>
         </figure>
       </div>
     </section>
@@ -119,19 +196,22 @@
       <div>
         <p class="eyebrow">QUICK START</p>
         <h2>从源码运行</h2>
-        <p>客户端在 <code>client/</code>，插件在 <code>plugins/</code>。当前以 iOS 为主，macOS 桌面端可用。</p>
+        <p>客户端在 <code>client/</code>，插件在 <code>plugins/</code>。macOS 与 iOS 是同一个工作台，按窗口宽窄决定是桌面的布局还是手机的那一套。</p>
         <pre><code>git clone git@github.com:asdshuaishuai/agent-shell.git
 cd agent-shell/client
 flutter pub get
 flutter run -d macos</code></pre>
         <p class="muted">iOS：用 Xcode 打开 <code>client/ios/Runner.xcworkspace</code>。插件安装见 <a href="https://github.com/asdshuaishuai/agent-shell/blob/main/plugins/README.md">plugins/README.md</a>。</p>
+        <p class="muted">
+          快捷键：⌘K 命令面板、⌘T 新任务、⌘W 关闭、⌘B 侧栏、⌘J 底部面板、⇧⌘E 工作区文件、⌥⌘ \ 并排（Windows / Linux 上是 Ctrl）。
+        </p>
       </div>
       <div class="arch">
         <div class="arch-row"><span>Agent 宿主</span><small>ZCode / StepCode / MiniMax Code / dsh / Claude / Codex</small></div>
         <div class="arch-arrow">↓ 原生插件</div>
         <div class="arch-row accent"><span>Agent Shell Bridge</span><small>127.0.0.1:8790 · /zcode /step /mcode /dsh /claude /codex</small></div>
-        <div class="arch-arrow">↓ WebSocket / stdio</div>
-        <div class="arch-row"><span>Agent Shell 客户端</span><small>macOS / iOS · 统一渲染</small></div>
+        <div class="arch-arrow">↓ WebSocket · 工作区与文件的只读接口</div>
+        <div class="arch-row"><span>Agent Shell 客户端</span><small>macOS / iOS · 一个工作台</small></div>
       </div>
     </section>
 

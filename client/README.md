@@ -1,33 +1,16 @@
-# Agent Shell MVP
+# Agent Shell 客户端
 
-一个通用的 Agent 小应用容器。首页只保留已经持久化的小应用；右上角 `+` 打开统一连接面板：
+把各个编码 Agent 的任务放进同一个工作台的 Flutter 客户端（macOS / iOS）。起始页列出最近打开的任务和各个小应用；右上角 `+` 打开统一连接面板：
 
 - **ZCode**：Web 小应用（zcode.z.ai），或 Agent Shell ZCode 插件（ACP 桥接）
 - **StepCode**：Agent Shell Remote 插件，一次发现全部工作区/任务，按需恢复
 - **MiniMax Code**：Agent Shell 桥接（`mcode acp` 透传），或本机 `mcode acp`
-- **DeepSeek Harness**：Agent Shell 桥接（`dsh --profile acp` 透传，可选工作区与任务）、本机 ACP、Tether 或远程 ACP 桥
+- **DeepSeek Harness**：Agent Shell 桥接（`dsh --profile acp` 透传，可选工作区与任务）、本机 Agent、Tether 或远程 Agent 桥
+- **Claude Code / Codex**：官方的 ACP 适配器，经 Agent Shell 插件桥接
 - **Web / 扫码**：任意 Agent Web UI；Web 对话框内直接扫码
-- **远程 ACP / 本机 ACP**：任意 `ws(s)://` 或本机 stdio ACP Agent
+- **远程 Agent / 本机 Agent**：任意 `ws(s)://` 或本机 stdio 的 ACP Agent
 
-接入最终仍落在一个 `MiniApp` 数据上；命名 Agent 只是预先填好 transport 的快捷入口。新增通用 Agent = 用户添加一条数据，不需要改代码、不需要发版。
-
-## 桥接插件（Agent Shell Plugins）
-
-插件已经移出本仓库，放在平级目录 `../plugins/`：**每个 agent 一个独立插件包，用它自己的插件格式**（StepCode `step.plugin.json`、ZCode `.claude-plugin` + `.mcp.json` + marketplace、MiniMax Code `.minimax-plugin`、dsh cordis 包），对外仍是**一个端口 `8790`，按 path 区分 agent**。
-
-- `ws://<host>:8790/step` — StepCode（Step Agent SDK 帧透传）
-- `ws://<host>:8790/zcode` — ZCode（`zcode app-server` → ACP）
-- `ws://<host>:8790/mcode` — MiniMax Code（`mcode acp` ACP 透传）
-- `ws://<host>:8790/dsh` — DeepSeek Harness（`dsh --profile acp` ACP 透传）
-- `GET /health`、`GET /workspaces?agent=<id>`；工作区与任务用 `?cwd=<绝对路径>`、`?session=<id>` 选择
-- 底层通信（WS 帧、HTTP、host pool、工作区目录结构、hub/link 注册协议）在插件仓库的 `core/` 共享；各 agent 的协议翻译与目录来源在各自包的 `adapter.mjs` 单独实现，新增 agent 不动核心
-- 一个端口两种接入：先启动的插件拥有端口；后启动的插件经 `WS /register` 把自己的 agent 注册进已运行的桥接（adapter 与 agent 进程留在插件进程内，桥接只转发流量）；桥接消失后插件接管端口
-- 打包：`node scripts/pack.mjs` 把 `core/` 复制进每个包并重写 import，产物在 `dist/<包>/`
-- ZCode 多工作区：目录来自 ZCode 自己的 `session/list`（不带 workspace 时返回全部会话及其 `workspacePath`），不读它的本地存储
-- 本机装了插件时，App 的添加面板会探测 `127.0.0.1:8790/health` 并直接预填本机地址
-- mcode 多工作区：目录来自 `mcode acp` 的 `session/list`（每条会话带 `cwd` / `title` / `updatedAt`）；`?session=` 时把客户端的 `session/new` 改写成 `session/load`，并把 `sessionId` 回填进响应
-- dsh 多工作区：目录来自 `dsh --profile acp` 的 `session/list`（只有 `sessionId` 与 `cwd`，无标题/时间）；`?session=` 时改写成 `session/resume` 并回填 `sessionId`，且会话 cwd 以会话自身为准（dsh 会拒绝跨目录恢复）
-- dsh 没有 MCP 连接器，所以它用独立插件 `../plugins/dsh/`：一个 cordis 插件，在 dsh 进程内启动同一个桥接（同一端口、同一批 path）
+接入最终仍落在一个 `MiniApp` 数据上；命名 Agent 只是预先填好 transport 的快捷入口。新增通用 Agent = 用户添加一条数据，不需要改代码、不需要发版。界面里只说「Agent」「会话」「正在连接」，协议名（ACP、Step SDK）只留在这份文档里。
 
 ## 运行
 
@@ -36,47 +19,158 @@ flutter pub get
 flutter run -d macos
 ```
 
-## UI/UX
+- **调试入口**：`--dart-define=INITIAL_ACP=…`、`INITIAL_STEP=…`、`INITIAL_PROMPT=…`、`INITIAL_BRIDGE=…`、`INITIAL_BRIDGE_AGENT=…` 直接打开工作台里的一个任务（见 `lib/main.dart`）
+- **演示数据**：`--dart-define=DEMO_WORKBENCH=true` 打开一个装着固定数据的工作台，用来截图和看布局。主题、语言、窗口和各面板由环境变量决定：
 
-- 自定义 Material 3 亮/暗双主题：`lib/ui/app_theme.dart`
-- `AppBackground`：顶部紫/青光晕 + 点阵网格
-- 统一组件：`ShellMark` 品牌标记、`AppAvatar`、`StatusPill`、`SurfaceCard`、`QuickActionTile`、`GradientButton`
-- 首页：Hero 标题 + 小应用列表；没有数据时只显示「添加 Agent」
-- ACP：渐变用户气泡、Agent surface、工具/计划/A2UI/权限卡片、渐变发送按钮
-- 扫码：相机全屏 + 四角扫描框 + 动态扫描线 + 玻璃面板
-- 语言：中文 / English / 繁體中文，跟随系统或手动切换（`lib/l10n/`）
+  | 变量 | 取值 |
+  | --- | --- |
+  | `DEMO_WINDOW` | `1440x900`，macOS 上的窗口大小 |
+  | `DEMO_THEME` | `dark`，不设是亮色 |
+  | `DEMO_LOCALE` | `en`、`zh`、`zh_Hant`，不设跟随系统 |
+  | `DEMO_AUX` | `plan`、`usage`、`subagents`、`closed` |
+  | `DEMO_BOTTOM` | `output`、`changes`、`subagents`、`closed` |
+  | `DEMO_DIFF` | `true`：一处文件改动在前面 |
+  | `DEMO_SPLIT` | `task`：一个任务并排；`diff`：一处改动并排；不设没有 |
+  | `DEMO_FILES` | `tree`：侧栏显示文件树；`tab`：一个文件在前面；`beside`：一个文件并排；不设没有 |
+  | `DEMO_CAPTURE` | 一个路径：到点把窗口写成 PNG |
+  | `DEMO_CAPTURE_DELAY` | 那之前等几秒，不设 7 秒 |
 
+- **截图工具**：`flutter test tool/demo_shots/demo_shots_test.dart` 在测试里把手机、iPad、桌面和起始页的各个场景画到 `/tmp/agent-shell-shots/tests/`，不断言任何东西
+
+## 工作台
+
+### 两种形态，一套断点
+
+断点都在 `lib/ui/adaptive_layout.dart`：
+
+| 判据 | 含义 |
+| --- | --- |
+| `useWorkspaceSplit(size)`：`shortestSide >= 600 && width > height && width >= 700` | 桌面的工作台（macOS、iPad 横屏）；否则是手机的那一套（手机横竖屏、iPad 竖屏） |
+| `auxiliaryBarMinWidth = 1180` | 从这个宽度起，辅助栏放得下 |
+| `sideBySideMinWidth = 1440` | 从这个宽度起，两栏对话放得下 |
+| `sideBySideAuxMinWidth = 1540` | 并排时，辅助栏要放到这个宽度才放得下 |
+| `conversationMinWidth = 480` | 对话区最窄有多窄；各栏先收窄或让位，不把它挤得更窄 |
+
+### 桌面
+
+```text
+┌──┬────────────┬──────────────────────────────┬──────────────┐
+│活│            │ 标签页： 任务 · 改动 · 文件     │ 计划         │
+│动│            │                              │ 用量         │
+│栏│  侧栏      │  对话（在前） │  对话（并排）   │ 子代理       │
+│  │ 任务或文件  │                              │              │
+│  │            ├──────────────────────────────┤              │
+│  │            │ 输出 · 文件改动 · 子代理       │              │
+├──┴────────────┴──────────────────────────────┴──────────────┤
+│ 状态栏：连接 · 待审批 · 上下文剩余 · 工作区 · 任务 · Agent     │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- **活动栏**（48pt）：最上面是「工作区文件」，下面是各个 Agent；点一个 Agent，侧栏换成它的任务。最底下是回起始页
+- **侧栏**（默认 260pt，200–440）：「新建任务」、这个 Agent 打开的任务、按工作区分组的最近任务、换工作区；也可以换成任务所在工作区的文件树
+- **标签页**（38pt）：每个任务一个，文件改动和文件也能开成标签页。后台任务在等审批时标签上有角标；让出了会话的任务标签变灰
+- **辅助栏**（默认 300pt，240–480，默认打开）：计划 / 用量 / 子代理详情，宽 1180 起才出现；并排时要到 1540
+- **底部面板**（默认 220pt，120–520，默认收起）：输出 / 文件改动 / 子代理
+- **状态栏**（24pt）：连接状态、合计的待审批数（点一下跳到第一个在等的任务）、上下文剩余（点开是用量）、工作区 · 任务、Agent
+- **计划与子代理**：辅助栏的「子代理」面板列出子代理并展开详情；对话右上角的浮动状态列点一个就跳到它的卡片。辅助栏关着、放着别的面板或放不下时，点状态列进底部面板的「子代理」，用量改为弹出面板，计划浮在对话右上角
+- 每条边都能拖，位置存进 `workbench_layout_v1`（`lib/workbench/layout_store.dart`），下次打开还在原处
+- 窗口不够宽时各栏依次让位：并排时辅助栏要到 1540；侧栏放不下就只剩活动栏；侧栏的最大宽度也随窗口收窄。对话区始终保住 480pt（并排时两栏各 480pt）
+
+### 手机与 iPad 竖屏
+
+- **任务栏**：抽屉（全部任务与工作区）、Agent 头像与标题（点一下换任务）、状态点（连接中是转圈）、停止（只在运行时出现）、「⋯」（新任务 / 用量 / 回起始页）
+- **对话**占满屏幕；计划是右上角的浮动胶囊，点开原地展开，点空白处收起；子代理是它下面的圆形状态列（最多 4 个，多出来的收进 `+N`），点一个从右侧拉出它的详情。上拉面板里也有「计划」和「子代理」两个标签
+- **上拉面板**：输入框上方一排标签（文件改动 / 输出 / 子代理 / 计划 / 文件，带数量），拖动或点标签拉起，停在收起 / 半 / 全三档，快速一甩会直接到顶或到底；键盘弹起时收起，键盘走了回到原来的档
+- **全屏的改动与文件**：点一处改动或一个文件，它盖住对话但留着输入框，右上角关闭回到面板；改动的标题栏能切统一 diff / 前后对照
+- iPad 横屏（宽 ≥ 700 且横着）就是上面的桌面工作台
+
+### 多任务
+
+- 标签页是真会话（`TaskRegistry` / `TaskController`）：各自的事件处理、对话记录（500 条 / 约 40 万字符上限）和阅读位置；只挂载看得见的对话视图
+- 每个任务自己推导工作区：小应用 URL 里带的 `?cwd=` / `?session=`，或所选的工作区
+- **会话容量**：每个 Agent 的在线会话数取 `/workspaces` 回答的 `maxHosts`（默认 2）。再开一个之前，`makeRoomFor` 让同一个 Agent 最久没碰的空闲任务让出会话：先让不在视线里的，再让视线里的；执行中、连接中或等待审批的从不让出。谁都不能让出时，桥接拒绝新任务，那个任务显示原因和「重试」
+- 让出会话的任务保留对话记录，标签变灰；再被点到就恢复
+- 关掉一个还在跑或等审批的任务会先确认；都关掉后工作台显示空状态
+- 等审批的请求在所有任务之间合计，给灵动岛 / Live Activity 用；带着运行中的任务回起始页会先确认
+- 回起始页时，前面留着的任务就是起始页的「最近任务」
+
+### 并排
+
+- 宽 1440 起可用：⌥⌘ \、标签条右边的并排按钮，或按住 option 点侧栏里的任务、文件树里的文件、一个标签
+- 并排的是：另一个任务、一处文件改动或一个文件；它有自己的标签头（换位、关闭）
+- **「在前」不等于「所在」**：点哪一栏，那一栏就是所在；底部面板、状态栏、命令面板和快捷键都跟所在
+- 两栏的分界能拖，比例会被记住；并排时辅助栏到 1540 才回来，不然计划浮在对话上，用量和子代理在底部面板
+
+### 工作区文件
+
+- 侧栏的活动栏第一项或 ⇧⌘E：任务所在工作区的文件树（`FilesPane`），文件夹点开才去读；标题栏能刷新
+- 点一个文件开成只读标签页（`FileView`）：路径、行数与大小、任务有没有改过它、刷新、关闭；行号 + 按语言高亮，亮色是 GitHub 配色，暗色是 Atom One Dark（`views/code_highlighter.dart`，对话里的代码块用同一套）
+- 文件标签页放在前面，或在旁边（并排时按住 option 点）
+- 任务改过的文件在树里带 `A` / `M` / `D`，点标记直接开那处改动；文件自己的标题栏也写明任务有没有改过它
+- 数据经 `services/workspace_files.dart` 的 `WorkspaceFilesClient` 问插件的 `GET /files`、`GET /file`，由 `WorkspaceFilesStore` 按文件夹缓存（留 12 份文本、8 个文件夹）。插件的每种拒绝各有一句三语提示：桥接不提供文件（旧插件）、token 不对、不是这个 Agent 的工作区、找不到、读不出来
+- 手机上是上拉面板的第 5 个标签；点文件全屏打开，带自己的底色
+
+### 命令面板、快捷键与菜单栏
+
+命令只定义在 `lib/workbench/chrome/commands.dart`；命令面板、菜单栏和快捷键都从这一份来。Apple 平台用 ⌘，其余用 Ctrl；并排的 Option 在其余平台是 Alt。
+
+| 键 | 命令 | 说明 |
+| --- | --- | --- |
+| ⌘K | 命令面板 | 分任务 / 显示 / 前往三组，↑↓ 选，⏎ 执行 |
+| ⌘T | 新任务 | 在当前工作区 |
+| ⌘W | 关闭标签页 / 关闭任务 | 所在的是改动或文件就关它，否则关任务 |
+| ⌥⌘→ / ⌥⌘← | 下一个 / 上一个标签页 | |
+| ⌘1 … ⌘9 | 前往对应的标签页 | |
+| ⌘B | 侧栏 | 展开或收起（桌面） |
+| ⇧⌘E | 工作区文件 | 侧栏换成文件树（桌面） |
+| ⌘J | 底部面板 | 显示或隐藏（桌面） |
+| ⌘\ | 辅助栏 | 显示或隐藏（桌面，放得下时） |
+| ⌥⌘ \ | 并排 | 显示或收起（宽 1440 起） |
+
+macOS 的菜单栏（`chrome/menu_bar.dart`，`PlatformMenuBar`）：应用菜单（关于、隐藏、退出）、文件（新任务、关闭、回起始页）、编辑（撤销 / 重做 / 剪切 / 拷贝 / 粘贴 / 全选）、显示（命令面板、侧栏与并排的开关、文件、辅助栏和底部面板的各个面板）、任务（停止、重试、更新 token、切换标签页）、前往（每个标签页）、窗口。
+
+### 起始页
+
+- 左边是「最近任务」：所有 Agent 里前面留着的任务，最近的在前，点一下回到那次会话
+- 右边是各个小应用，点一个先选工作区（工作区 → 新任务或最近任务），再进工作台；Agent 没有登记的工作区时由工作台自己问
+- 右上角：语言、`+`（连接面板）；小应用的「⋯」和长按：打开 / 重命名 / 移除，左滑移除可撤销
+- 什么都没有时只留「添加 Agent」；底部「开源许可」打开 Flutter 的 `LicenseRegistry`
+
+## 桥接插件（Agent Shell Plugins）
+
+插件在同一仓库的 `../plugins/`：**每个 agent 一个独立插件包，用它自己的插件格式**（StepCode `step.plugin.json`、ZCode `.claude-plugin` + `.mcp.json` + marketplace、MiniMax Code `.minimax-plugin`、dsh cordis 包、Claude Code / Codex 的 Agent Plugins 清单），对外仍是**一个端口 `8790`，按 path 区分 agent**。
+
+- `ws://<host>:8790/step` — StepCode（Step Agent SDK 帧透传）
+- `ws://<host>:8790/zcode` — ZCode（`zcode app-server` → ACP）
+- `ws://<host>:8790/mcode` — MiniMax Code（`mcode acp` ACP 透传）
+- `ws://<host>:8790/dsh` — DeepSeek Harness（`dsh --profile acp` ACP 透传）
+- `ws://<host>:8790/claude`、`/codex` — Claude Code、Codex（官方 ACP 适配器透传）
+- `GET /health`、`GET /workspaces?agent=<id>`（工作区与任务目录）、`GET /files`、`GET /file`（工作区文件，只读）；会话用 `?cwd=<绝对路径>`、`?session=<id>` 选择
+- 都要带 bridge token；一个端口两种接入（先启动的插件拥有端口，后来的经 `WS /register` 注册进去）、打包与各 agent 的细节见 [plugins/README.md](../plugins/README.md)
 
 ## 代码结构
 
 ```text
 lib/
-  pages/      页面：首页、ACP 对话、Web 小应用、扫码
-  widgets/    可复用组件：connect_sheet / connect_tile / mini_app_card / acp_chat_cards
-  services/   数据与传输：bridge_agents（Agent 目录）、ACP/Step 会话、存储、工作区
-  ui/         theme、design_tokens、背景、通用组件、触觉
-  models/     MiniApp / AcpSpec / WebSpec
+  pages/      起始页、连接面板与各添加对话框、Web 小应用、扫码、工作区选择
+  workbench/  工作台：任务与标签页（控制器）、桌面与手机两种外壳（shell/）、
+              活动栏 / 侧栏 / 标签条 / 状态栏 / 命令面板 / 菜单栏（chrome/）、
+              各个面板（panes/）、对话 / 输入框 / 改动 / 文件（views/）、
+              布局持久化、起始页的最近任务、固定数据的演示
+  services/   数据与传输：bridge_agents（Agent 目录）、工作区目录、工作区文件、
+              ACP/Step 会话、存储与安全存储、Tether、传输安全
+  widgets/    工作台之外的通用组件：连接面板、diff 与前后对照、文件树、终端视图、
+              计划浮层、子代理状态列与详情
+  ui/         主题、设计 token、背景、通用组件、自适应布局、触觉
+  models/     MiniApp / AcpSpec / WebSpec / WorkspaceSelection
+  a2ui/       自定义 A2UI catalog（Diff / Terminal / FileTree）
   l10n/       三语文案
 ```
 
-- **Agent 目录单一来源**：`services/bridge_agents.dart` 定义每个 Agent 的 id、path、显示名、图标、accent、transport 和文案 key；连接面板、添加表单、卡片副标题都从它生成
+- **Agent 目录单一来源**：`services/bridge_agents.dart` 定义每个 Agent 的 id、path、显示名、图标、accent、transport 和文案 key；连接面板、添加表单、活动栏都从它生成
+- **视图由控制器驱动**：`shell/` 里的两种外壳只读 `WorkbenchController` 和各任务的 `TaskController`，业务状态不落在视图里；只挂载看得见的任务的对话视图
 - **设计 token**：`ui/design_tokens.dart` 收敛圆角/间距/时长；`ui/app_theme.dart` 统一 Material 3 组件主题（AppBar / BottomSheet / Card / Dialog / SnackBar / PopupMenu）
-- **页面拆分**：ACP 对话卡片移到 `pages/acp_chat_cards.dart`（同库 extension），首页只保留状态与业务流程
-
-## 基础交互（移动端优先）
-
-- **左滑删除 + 撤销**：小应用卡片左滑移除，SnackBar 可原位恢复（保留索引，不会跑到列表末尾）
-- **长按 = 操作菜单**：打开 / 重命名 / 移除；卡片右下角「⋯」保留同一组操作
-- **表单自适应**：手机上是跟随键盘上移的底部弹层，平板/桌面仍是对话框；键盘 Done 直接提交
-- **ACP 阅读保护**：上滑看历史时，新消息不会把视口拽回底部，而是浮出「回到最新」胶囊（有新内容时带圆点）
-- **键盘**：聊天时间线滚动即收起键盘，点空白处也会收起；发送按钮随输入内容启用
-- **Web**：左上角返回键退出小应用回到首页；「更多 → 返回网页上一页」或 iOS 侧滑才走网页历史；主文档加载失败显示重试卡片
-- **Web 首屏/顶栏**：加载时显示品牌化首屏（解析到的图标或 ShellMark + 渐变进度条），页面在背后加载；顶栏显示小应用图标，站点自身布局不做改写
-- **Web 常驻**：最多保留 3 个 WebView（IndexedStack），左上角返回/Android 返回只是隐藏到首页，再次打开同一个 App 不会重建页面，登录态与页面内连接都保留
-- **Web 持久化**：登录态走 WKWebView 默认持久数据存储（Cookie / localStorage / IndexedDB），下次打开恢复 `lastUrl`；页面注入只做 `text-size-adjust`，且仅当页面自己没有 viewport 时才补一个，不覆盖站点自带布局
-- **扫码**：顶部玻璃条固定「关闭 / 标题 / 切换摄像头 / 手电筒」，下拉可关闭；相机权限被拒时直接给「打开设置」和「重试」
-- **图标**：`tool/generate_icon.py` 生成 iOS / Android / macOS 全套尺寸（渐变底 + 三层白色圆角环）
-- **触觉**：统一走 `lib/ui/haptics.dart`，平台没有实现时静默降级
+- 写代码前先看 [AGENTS.md](AGENTS.md)：断点、快捷键、会话容量、测试写法和联调约定都在那里
 
 ## 小应用图标
 
@@ -85,7 +179,7 @@ lib/
 - Web：`apple-touch-icon` → PWA `manifest.icons` → `rel=icon` → `/favicon.ico`
 - 远程 ACP：把 `ws(s)://` / `http(s)://` 改成对应的 http(s) 源，取站点图标
 - Tether：页面加载后经本地代理抓 HTML 与图标，绝对地址会重写到代理源
-- 只接受 PNG / JPEG / WebP / GIF（ICO 跳过），成功后存到 `Application Support/icons/`，首页直接读文件
+- 只接受 PNG / JPEG / WebP / GIF（ICO 跳过），成功后存到 `Application Support/icons/`，起始页直接读文件
 - 失败或本地 ACP（没有站点）继续用首字母渐变头像；已有小应用会在下次启动时自动补齐图标
 
 ## 命名 Agent 接入（ZCode / StepCode / MiniMax Code / DSH / Claude / Codex）
@@ -94,7 +188,7 @@ lib/
 
 - **StepCode**：Agent Shell Remote 插件，填 `ws://<host>:8790/step`
   - `GET /workspaces` 直接读 `~/.stepcode/agent/sessions`，返回**全部工作区与任务**，不启动 SDK host
-  - App 打开 StepCode 时先显示工作区选择：工作区 → 新任务或最近任务；选历史任务时 bridge 用 `step --sdk-stdio --resume <id>` 恢复，并回放历史消息
+  - 在工作台里给 StepCode 选工作区（工作区 → 新任务或最近任务）；选历史任务时 bridge 用 `step --sdk-stdio --resume <id>` 恢复，并回放历史消息
   - 一个 host 仍只服务一个 cwd；但 bridge 用 **LRU host pool（默认最多 2 个）**，空闲 host 保活 10 分钟，重连同工作区直接复用，第三个活跃工作区会被拒绝（1013）
 - **ZCode**：点开后选择两种方式
   - **ZCode Web**：以 Web 小应用打开 `https://zcode.z.ai/`（默认名 ZCode、解析站点图标）
@@ -107,32 +201,12 @@ lib/
 - **Codex**：`/codex`，通过 `codex-acp` 把 Codex 包成 ACP；工作区目录读 `~/.codex/sessions` 的 `session_meta`
 - 以上 ACP 类 Agent 共用同一个桥接端口和选择器：`?cwd=` 选工作区，`?session=` 恢复任务；host 进程数各自有上限，超限返回 1013
 
-## 宽屏工作区（iPad / 折叠屏）
+## 计划与子代理
 
-`lib/ui/adaptive_layout.dart` 的 `useWorkspaceSplit()` 是唯一判据：
-
-```text
-shortestSide >= 600 && width > height && width >= 700
-```
-
-- 手机竖屏 / 横屏保持单列，和现状完全一致
-- 平板 / 桌面宽屏为三列：**左侧任务栏 + 中间 Agent 流 + 右侧工作区**
-- 左侧 `AgentSidebar` 显示 Agent 身份、新建任务、工作区选择，以及按工作区分组的任务列表
-  - 宽度 ≥ 1180 自动展开为 264pt；700–1180 自动收成 64pt 图标栏；≥ 1040 可手动展开/收起
-  - 图标栏保留返回、新建任务、工作区切换、工作区快捷入口和首页
-- 工作区 `WorkspacePanel` 聚焦两件事：文件改动（按路径聚合 diff、+/- 行数）和操作日志（工具调用、状态、类型）
-  - 文件条目可在「统一 diff」和「修改前 / 修改后」双栏之间切换，双栏显示带行号的完整旧/新文本
-- 计划不再占用工作区 tab，改为挂在 chat 区域右上角的浮动列表 `PlanFloatingList`；点开是带进度和勾选状态的浮层，点空白处收起
-- 手机和宽屏使用同一个计划入口；分栏只把文件改动和操作日志移到右侧，计划始终留在对话区域
-
-### Subagent 展示
-
-ACP 没有标准的 subagent 事件，所以由独立的 `SubagentTracker` 从 `Task` / `Agent` / `delegate` 类工具调用中推导：标题、类型、模型、prompt、状态和结果都从 `rawInput` / `rawOutput` 读取，页面和组件不写启发式逻辑。
-
-- **宽屏**：chat 右上角是带标题的浮动状态列；右侧「操作日志」顶部列出子代理卡片，点开可看 task、type、model、prompt、result。点浮动列里的子代理会切换到日志 tab 并聚焦对应卡片。
-- **竖屏**：chat 右侧是紧凑的圆形状态列（运行/失败/完成），点开后从右侧拉出二级窗口展示完整内容；不使用弹窗盖住整个对话。
-- 子代理工具调用会从普通操作日志中剔除，避免同一行为出现两次。
-- 计划仍走原来的 `PlanFloatingList`，与 subagent 列分开；两者同时在时纵向排布，不共享状态。
+- **计划**来自 Agent 上报的计划事件，是 checklist + 进度条 + 优先级。桌面上在辅助栏的「计划」面板；辅助栏关着、放着别的面板，或窗口放不下辅助栏时，计划是对话右上角的浮动列表 `PlanFloatingList`。手机上它始终是这个浮动列表，上拉面板里另有一个「计划」标签。
+- **子代理**：ACP 没有标准的 subagent 事件，所以由独立的 `SubagentTracker` 从 `Task` / `Agent` / `delegate` 类工具调用中推导：标题、类型、模型、prompt、状态和结果都从 `rawInput` / `rawOutput` 读取，页面和组件不写启发式逻辑。子代理工具调用会从普通输出里剔除，避免同一行为出现两次。
+- **在哪看**：对话右上角的 `SubagentRail` 是状态列（桌面是带标题的胶囊，手机是圆形图标），点一个就去看它的详情：桌面进辅助栏（放不下时进底部面板）的「子代理」面板并聚焦那一张卡片，手机从右侧拉出二级窗口 `showSubagentDetails`；列里放不下的收进「+N」，点开列出全部。底部面板的「子代理」标签对当前所在的任务列出同样的卡片。
+- 计划和子代理是两列，各管各的状态。
 
 ## 灵动岛 / Live Activity（iOS 16.1+）
 
@@ -140,20 +214,20 @@ ACP 权限请求会同步到锁屏 Live Activity 与灵动岛：
 
 - Dart 侧：`lib/services/live_activity_service.dart`（`agent_shell/live_activity` 通道，show/clear 串行化）
 - Swift 侧：`ios/Runner/LiveActivityPlugin.swift` + `ios/AgentShellLiveActivity/` Widget Extension
-- 灵动岛展开态显示工具名、待审批数量与提示；审批完成或页面关闭即结束
+- 灵动岛展开态显示工具名、待审批数量与提示（所有任务合计）；审批完成或页面关闭即结束
 - iOS 最低版本已统一为 16.1（Podfile、Runner、RunnerTests、Extension）
 
 macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方便本地 ACP 子进程和 iroh 同时工作。正式分发前需要重新评估沙箱策略。
 
 ## 已验证
 
-- `flutter analyze`：0 error（仅剩 material.dart 迁移提示等 info）
-- `flutter test`：175/175 通过（含桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、宽屏三栏、任务侧栏展开/收起、工作区面板与前后对照 diff、subagent 检测/合并/浮动列/二级窗口、Live Activity 通道、长按菜单/左滑撤销/底部表单、扫码页顶部退出键、图标解析与缓存、命名 Agent 面板与 ZCode Web/插件选择、StepCode 工作区 URL 构造、Agent 图标资源、Diff 行级渲染、传输安全判定/脱敏、计划浮层、320pt + 2x 字号首页/操作面板/连接面板/工作区选择器）
+- `flutter analyze`：0 error / 0 warning（info 只剩 `package:flutter/material.dart` 的弃用提示，和 `tool/` 里的 `avoid_print`）
+- `flutter test`：330/330 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
-- `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`
+- `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`（显示名 Agent Shell）
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功
 - `flutter build ios --debug --no-codesign`：✓ Built 真机 `Runner.app`（仅编译验证；物理机已断开，未安装）
-- macOS 宽屏：1440×900 自动进入三栏（264pt 任务侧栏 + Agent 流 + 工作区面板）；侧栏按工作区分组列出任务，右侧显示 文件改动 / 操作日志；计划入口浮在 chat 右上角。截图：`/tmp/agent_shell_wide_sidebar_full.png`
+- 工作台截图：macOS 上用 demo 构建实拍了亮 / 暗、并排、文件标签页、并排看文件、改动、用量和命令面板；手机与 iPad 的各个场景由截图工具画出。每一张都逐张过目，收在 `../docs/screenshots/`
 - 本机 ACP 直连：macOS 上用不可达的 `ws://127.0.0.1:9999/mcode` 作为目标，App 仍直接拉起 `mcode acp`，`initialize` + `session/new` 成功并显示「已连接」，证明 loopback 不再经过桥接；本地 CLI 失败时会自动回退本机桥接
 - iPhone 13 真机（Personal Team + 无线 localNetwork）：✓ 安装启动，扫码页相机预览正常
 - 远程 ACP：dsh 0.2.2-rc.1 + Node 24，经 `acp_ws_bridge` 走 `ws://127.0.0.1:8788/acp`，`initialize` 与 `session/new` 成功
@@ -164,9 +238,9 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 - StepCode 自定义测试模型：`AGENT_SHELL_STEP_MODEL=teleai/xing4.1-preview` 下 `initialize` → `query.start` → `ASSISTANT_FINAL "STEP_OK"`（不再依赖 Step 账号额度）
 - StepCode 启动：停用配置里 4 个启动不了的 MCP 条目、给 13 个条目设 10 秒超时后，macOS 客户端经私有端口连接，新任务 2.5–3.3 秒出对话，恢复任务 2.9 秒（改动前 30.5 秒）；适配器预检的警告在对话顶部显示为琥珀色卡片
 - mcode：`mcode exec` 返回 `MCODE_CLI_OK`，适配器返回 `MCODE_OK`，统一 hub `/mcode` 返回 `MCODE_HUB_OK`；Claude Code `CLAUDE_OK`；Codex ACP 全链路通，当前自定义网关返回 402 余额不足（适配层正常把错误透出）
-- ZCode 多工作区 + 恢复：App 打开 `/zcode` 先显示工作区列表（deepcodeUI 36 个任务等）；选历史任务后 `session/resume` + 历史回放（user / thought / assistant / tool 卡片）并在顶部显示工作区·任务
+- ZCode 多工作区 + 恢复：打开 `/zcode` 时先给出工作区列表（deepcodeUI 36 个任务等）；选历史任务后 `session/resume` + 历史回放（user / thought / assistant / tool 卡片），侧栏与状态栏显示这个任务
 - 已安装插件：ZCode marketplace `agent-shell-plugins`、Claude `agent-shell-claude@agent-shell-plugins`、Codex `agent-shell-codex@agent-shell-plugins`、StepCode `~/.stepcode/plugins/agent-shell-remote`
-- DeepSeek Harness：以 dsh 官方 cordis 插件方式安装（profile bundles 含 `dsh-agent-shell-bridge`），实际 `dsh --profile acp` 启动后服务 `/dsh`；`initialize` / `session/new` / `session/resume` 通过，`session/set_config_option` 可切模型。App 在 dsh 返回的 `deepseek-account` 模型组存在时自动选中第一方登录模型（`DeepSeek-V4.1-Flash`），无需 `DEEPSEEK_API_KEY`；macOS 本地 stdio 返回 `DSH_LOGIN_APP_OK`，iOS 经桥接返回 `DSH_LOGIN_MOBILE_OK`。`/workspaces` 的任务标题从 `~/.dsh/sessions/*/session.v4.jsonl.zstd` 的首条 user message 提取（空会话显示 `#短id`）。截图：`../docs/screenshots/dsh-macos-chat.png`、`dsh-ios-chat.png`
+- DeepSeek Harness：以 dsh 官方 cordis 插件方式安装（profile bundles 含 `dsh-agent-shell-bridge`），实际 `dsh --profile acp` 启动后服务 `/dsh`；`initialize` / `session/new` / `session/resume` 通过，`session/set_config_option` 可切模型。App 在 dsh 返回的 `deepseek-account` 模型组存在时自动选中第一方登录模型（`DeepSeek-V4.1-Flash`），无需 `DEEPSEEK_API_KEY`；macOS 本地 stdio 返回 `DSH_LOGIN_APP_OK`，iOS 经桥接返回 `DSH_LOGIN_MOBILE_OK`。`/workspaces` 的任务标题从 `~/.dsh/sessions/*/session.v4.jsonl.zstd` 的首条 user message 提取（空会话显示 `#短id`）。改版前界面的截图：`../docs/screenshots/history/dsh-macos-chat.png`、`history/dsh-ios-chat.png`
 - 真实 `tether-host 0.2.2` 端到端：`pairing-done` → `peer-connected` → `proxy-opened` → direct 路径，HTTP 200
 - 本地 dsh ACP：`initialize` + `session/new` 成功，返回 session id
 
@@ -243,7 +317,7 @@ MiniApp
 - **权限**：原生允许/拒绝按钮，不再自动 `allow_once`
 - **图片**：Base64 图片直接 `Image.memory` 渲染
 - **资源链接**：文件/URL 卡片，可点开外部链接
-- **Usage**：header 显示 `12.4k / 128.0k` context 用量
+- **Usage**：状态栏显示上下文剩余（如 `remaining 149.8k`），点开是用量面板；手机上在任务栏的「⋯」菜单里
 - **A2UI**：`a2ui_flutter` 的 `MessageProcessor` + `A2uiSurface` 原生渲染
   - 基础 catalog + 自定义 Agent catalog（`lib/a2ui/agent_catalog.dart`）
   - 自定义组件：`Diff`、`Terminal`、`FileTree`
@@ -304,12 +378,12 @@ StepCode 的 `step --sdk-stdio` 使用 `step-agent-sdk` v1：4 字节大端长�
 
 桌面端是 Electron，插件会自动用已安装的 `~/.stepcode/bin/step` 作为 SDK host。SDK host 启动时会先连完 `~/.stepcode/config.toml` 里的全部 MCP 服务器才应答 `initialize`，这是 StepCode 自身的行为：某个服务器启动不了时，默认要等它 30 秒。停用启动不了的条目并给远程 / npx 条目设 `startup_timeout_sec = 10` 后，实测 2.4–3.3 秒。插件在客户端连上时先做一次只读预检，把会拖慢启动的条目（命令路径不存在、仅大小写不同的重复条目、没有超时的远程 / npx 条目）作为警告送进对话；`initialize` 超过 8 秒时对话区提示「StepCode 仍在启动」，75 秒上限不变。
 
-App 里 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`，并在 Token 栏粘贴那台电脑上的 `~/.agent-shell/bridge-token`（本机桥接在 macOS 上会自动读取）。局域网：启动 StepCode 时设 `AGENT_SHELL_BRIDGE_HOST=0.0.0.0`（默认只绑 loopback）。
+起始页 `+ → StepCode`，填 `ws://<电脑 IP>:8790/step`，并在 Token 栏粘贴那台电脑上的 `~/.agent-shell/bridge-token`（本机桥接在 macOS 上会自动读取）。局域网：启动 StepCode 时设 `AGENT_SHELL_BRIDGE_HOST=0.0.0.0`（默认只绑 loopback）。
 
 ### 多工作区（不按工作区堆 host）
 
 - `GET /workspaces?agent=step` 扫描 `~/.stepcode/agent/sessions` 的 JSONL header，返回全部 workspace、任务数、最近任务（名称/首条 prompt/更新时间）；这条路径**不启动任何 SDK host**
-- App 打开 StepCode 时先显示工作区选择（工作区 → 新建任务 / 最近任务）；也可以把 `?cwd=<绝对路径>` 预先写进小应用 URL 跳过选择
+- 在工作台里给 StepCode 选工作区（工作区 → 新建任务 / 最近任务）；也可以把 `?cwd=<绝对路径>` 预先写进小应用 URL 跳过选择
 - WebSocket：`/step?cwd=<绝对路径>&session=<session id>`；带 session 时 bridge 启动 `step --sdk-stdio --resume <id>`，App 连接后用 `session.messages` 回放历史
 - Host pool：最多 `AGENT_SHELL_STEP_MAX_HOSTS`（默认 2，兼容旧名 `STEP_AGENT_SHELL_MAX_HOSTS`）个 `step --sdk-stdio`；同 `(cwd, session)` 的空闲 host 直接复用，超出上限先淘汰最久未用的空闲 host；第三个**活跃**工作区返回 close 1013
 - 空闲 host 保活 `AGENT_SHELL_STEP_IDLE_MS`（默认 10 分钟，兼容旧名 `STEP_AGENT_SHELL_IDLE_MS`），断开连接时若正在跑 query 则立即回收
@@ -356,7 +430,7 @@ ZCode 桌面端/CLI 加载插件后会启动：
 - `ws://127.0.0.1:8790/zcode` — ACP（line-delimited JSON-RPC 2.0）
 - `http://127.0.0.1:8790/health` — workspace / backend 状态
 
-App 里 `+ → ZCode → ZCode 插件（ACP）`，填 `ws://<电脑 IP>:8790/zcode`。局域网：`AGENT_SHELL_BRIDGE_HOST=0.0.0.0`。
+起始页 `+ → ZCode → ZCode 插件（ACP）`，填 `ws://<电脑 IP>:8790/zcode`。局域网：`AGENT_SHELL_BRIDGE_HOST=0.0.0.0`。
 
 协议映射：
 
@@ -399,13 +473,13 @@ App 里 `+ → ZCode → ZCode 插件（ACP）`，填 `ws://<电脑 IP>:8790/zco
 - `@deepseek-ai/dsh` 的 `bin.js`（`--profile acp`）
 - `kimi` CLI（`kimi acp`）
 
-首页 `+ → 本机 ACP` 选择检测到的 Agent，生成的仍然是一个标准 ACP 小应用。远程 ACP 用 `+ → 远程 ACP`。
+起始页 `+ → 本机 Agent` 选择检测到的 Agent，生成的仍然是一个标准 ACP 小应用。远程的用 `+ → 远程 Agent`。
 
 ## 移动端适配
 
 - iOS：`NSCameraUsageDescription`、`NSLocalNetworkUsageDescription`、`NSAllowsLocalNetworking`
 - Android：`CAMERA` 权限、`usesCleartextTraffic=true`（本地 tether 代理）、`minSdk 24`
-- 首页右上角 `+` 打开统一连接面板（不再有 FAB/快捷入口）；WebView 页和 ACP 输入区都做了 SafeArea
+- 起始页右上角 `+` 打开统一连接面板（没有 FAB / 快捷入口）；WebView 页和 ACP 输入区都做了 SafeArea
 - Xcode 27 起 Simulator 被 **DeviceHub** 取代；验证时用 DeviceHub 管理 iPhone 18 Pro，构建走 xcodebuild
 - 桌面和移动统一用 `iroh_flutter`；iOS 用 CocoaPods/cargokit 编译 Rust，Android 用 NDK 28
 
@@ -423,7 +497,7 @@ App 只做三件事：**发现并保存 Agent 入口**、**建立 transport**、
 
 - ACP 权限请求现在是原生按钮；会话断开或页面关闭时会以 `CancelledOutcome` 结束挂起请求。
 - WebView 只做通用移动注入（viewport / 安全区 / 44px 触摸目标），不做任何 vendor 专属 DOM 适配。
-- Web 小应用页顶栏已统一为双行标题 + 域名 + 加载进度，和 ACP/首页同一套视觉。
+- Web 小应用页顶栏已统一为双行标题 + 域名 + 加载进度，和起始页、工作台同一套视觉。
 - Tether 代理流是明文 HTTP，dsh web 暂不能开 TLS。
 - Tether 审批只做 App 内提示；真正的批准仍在 dsh 自己的 Web UI 里完成。
 - Live Activity 目前只覆盖 ACP 权限请求；Web / Tether 的审批仍走 App 内提示。

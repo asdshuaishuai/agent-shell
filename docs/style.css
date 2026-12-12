@@ -187,6 +187,9 @@ h1 span {
 
 .section-head { max-width: 700px; margin-bottom: 30px; }
 
+/* A gallery that follows a gallery starts a new group. */
+.gallery + .section-head, .gallery + .gallery { margin-top: 48px; }
+
 h2 {
   margin: 0 0 12px;
   font-size: clamp(28px, 3.6vw, 42px);
@@ -227,6 +230,9 @@ h2 {
 }
 
 .gallery .wide { grid-column: 1 / -1; }
+
+/* Phones stand tall: more of them fit side by side. */
+.gallery.phones { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 .gallery img {
   display: block;
@@ -367,6 +373,7 @@ footer span:last-child { display: flex; gap: 16px; }
   .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 30px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery.phones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .split { grid-template-columns: 1fr; }
 }
 
@@ -375,6 +382,7 @@ footer span:last-child { display: flex; gap: 16px; }
   .nav nav a:not(.nav-cta) { display: none; }
   main { padding: 0 18px; }
   .grid, .gallery { grid-template-columns: 1fr; }
+  .gallery.phones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .section { padding: 56px 0; }
   h1 { letter-spacing: -1.4px; }
 }

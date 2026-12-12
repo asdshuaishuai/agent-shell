@@ -1,6 +1,6 @@
 # Agent Shell 插件集
 
-把本机各个编码 Agent 接到 Agent Shell（手机 / 平板 / 桌面）上的插件仓库。**每个 agent 一个独立插件包，用它自己的插件格式**；底层通信只有一份共享核心 `core/`。
+把本机各个编码 Agent 接到 Agent Shell（手机 / 平板 / 桌面）上的插件集，和客户端在同一个仓库（`plugins/`）。**每个 agent 一个独立插件包，用它自己的插件格式**；底层通信只有一份共享核心 `core/`。
 
 对外只有**一个端口 `8790`，按 path 区分 agent**：
 
@@ -15,6 +15,8 @@
 
 - `GET /health` — hub 与每个 agent 的状态
 - `GET /workspaces?agent=<id>` — 该 agent 的工作区与任务目录
+- `GET /files?agent=<id>&cwd=<绝对路径>&path=<相对路径>` — 工作区里一个文件夹的条目（只读，给客户端的文件浏览器用）
+- `GET /file?agent=<id>&cwd=<绝对路径>&path=<相对路径>` — 工作区里一个文件的文本（只读）
 - `WS /<agent>?cwd=<绝对路径>&session=<id>` — 选工作区 / 恢复任务
 - `WS /register` — 插件把自己的 agent 注册进已经在运行的 hub
 
@@ -31,16 +33,19 @@
 ## 目录
 
 ```
-core/             共享核心：WS 帧、HTTP server、host pool、ACP stdio host、目录结构、hub/link 注册协议
+core/             共享核心：WS 帧、HTTP server、host pool、ACP stdio host、目录结构、工作区文件、hub/link 注册协议
 stepcode/         StepCode 插件（step.plugin.json + MCP connector + extension）
 zcode/            ZCode 插件（.claude-plugin + .mcp.json + marketplace）
 mcode/            MiniMax Code 插件（.minimax-plugin + agent-shell.mcp.json）
 dsh/              dsh 插件（cordis 包；dsh 没有 MCP 连接器，所以在 dsh 进程内 serve）
 claude/           Claude Code 插件（.claude-plugin + .mcp.json）
 codex/            Codex Agent Plugin（agent-plugins.org 清单 + mcp.json）
-marketplace/      本地 marketplace：zcode / claude / codex 一次安装
-scripts/hub.mjs   开发用：一个进程把四个 agent 都挂上
+marketplace/      本地 marketplace：zcode / claude / codex 一次安装（内容由 scripts/sync_marketplace.mjs 从各包镜像而来）
+dist/              打包产物（由 scripts/pack.mjs 生成，随仓库提交）
+test/             node --test 的用例：帧解析、连接池、目录约束、脱敏、文件接口、StepCode 预检
+scripts/hub.mjs   开发用：一个进程把全部 agent 都挂上
 scripts/pack.mjs  打包：把 core 复制进每个包并重写 import，输出 dist/<包>/
+scripts/sync_marketplace.mjs  把各包的运行脚本与 core 镜像进 marketplace/
 <包>/legacy/      重构前的原文件，只作参考，不参与打包
 ```
 
@@ -49,10 +54,11 @@ scripts/pack.mjs  打包：把 core 复制进每个包并重写 import，输出 
 仓库里各包按相对路径引用 `../core`；分发时每个包必须自带 core：
 
 ```sh
-node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
+node scripts/pack.mjs            # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh, dist/claude, dist/codex
+node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,claude,codex}
 ```
 
-`pack.mjs` 会把 `core/` 复制进每个包、把 `../core/...` 重写成包内路径，并对产物逐个做 `node --check`。
+`pack.mjs` 会把 `core/` 复制进每个包、把 `../core/...` 重写成包内路径，并对产物逐个做 `node --check`。`dist/` 与 `marketplace/` 里的副本都随仓库提交，所以**改了 `core/` 或某个适配器之后要把两个脚本都跑一遍并一起提交**，否则装到各 Agent 里的插件还是旧的（例如旧插件的桥接对 `/files`、`/file` 没有回应）。
 
 ## 安装
 
@@ -109,6 +115,7 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 - **ACP 最小权限**：客户端只能调用 `initialize` / `session/*` / `prompt` / `cancel` 等白名单方法，白名单之外的方法由桥接直接以 `-32601` 回给客户端，不会转发给 Agent；`session/new` / `session/load` / `session/resume` 里的 `mcpServers`、`additionalDirectories`、`systemPrompt`、`env` 会被剥掉，防止通过桥接启动任意命令。
 - **子进程隔离**：Agent 进程的环境变量里不带 bridge token 与 TLS 私钥（`agentEnv`），被 `npx` 下载下来的 shim 拿不到能冒充插件的凭证。
 - **工作区约束**：`?cwd=` 只接受 `/workspaces` 已经列出的目录，没列出的一律拒绝（关闭码 1013），不会再悄悄回退到别的目录；目录已被删除时同样拒绝启动。开发调试需要任意目录时设 `AGENT_SHELL_ALLOW_ANY_CWD=1`。
+- **工作区文件只读**（`core/files.mjs`）：`/files` 与 `/file` 只回答该 agent 目录里有登记的工作区，也就是它 `/workspaces` 回答里的 `defaultCwd` 和各个 `cwd`（3 秒内的回答会被记住，不为此再问一遍 agent）。`cwd` 不是其中之一时回 403；`path` 里的 `..` 和绝对路径，以及指到工作区外面的符号链接，都按不存在处理（404）：每一段路径都先解析成磁盘上的真实路径，再判断是否仍在工作区里。不进入 `.git`、`.svn`、`.hg`、`node_modules`、`Pods`、`.dart_tool` 这类工具自己的目录；不显示 `.env`、`.npmrc`、`.netrc`、`id_rsa`、`*.pem` / `*.key`、`credentials*`、`service-account*.json` 这类用来放凭证的文件（`.env.example` / `.sample` / `.template` 这类模板可以读）。单个文件最多给前 1 MiB，二进制文件只说明是二进制，不给内容；一个文件夹最多列 2000 项；agent 插件没应答时回 504。这两个接口同样要带 token，同样受 Origin / Host 校验。
 - **响应最小化**：`/health` 不再返回 pid、bin、agentDir、cwd；HTTP 500 只返回 `internal error`；debug 日志不记录帧内容。
 - **日志脱敏**：所有经 `createLogger` 的输出、MCP 工具的错误文本、`status` 命令的错误文本都先过 `core/redact.mjs`：`Authorization: Bearer/Basic …`、`token=` / `api_key=` / JSON 里的同名键、`sk-…` / `ghp_…` / `AKIA…` / `AIza…` / JWT 都会被替换成 `***`。
 - **内存上限**：单帧 16 MiB、分片合计 16 MiB、未 attach 的 pending 队列 64 帧 / 4 MiB、MCP 与 ACP stdio 单行 4 MiB（超限的行被丢弃，其后的正常消息不受影响）、写往 Agent 的 stdin 积压 4 MiB；超限直接关闭连接。
@@ -122,7 +129,7 @@ node scripts/pack.mjs     # → dist/stepcode, dist/zcode, dist/mcode, dist/dsh
 node --test plugins/test
 ```
 
-不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，以及一条从 HTTP / WebSocket 入口一路到子进程的端到端用例（共 94 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。
 
 ## 已验证（本机实测）
 

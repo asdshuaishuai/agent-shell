@@ -12,57 +12,83 @@ Agent Shell 是一个 Flutter 客户端 + 一组 Agent 插件：它不内置模�
 
 ## 截图
 
-### 桌面：三栏工作区
+截图里的对话是演示数据（`DEMO_WORKBENCH`，见 [client/README.md](client/README.md)）；布局、面板和交互与真实会话一致。
 
-左侧任务/工作区，中间 Agent 流，右侧文件改动/操作日志/子代理。
+### 起始页
 
-![Agent Shell macOS](docs/screenshots/subagents-macos.png)
+打开 App 先回到没做完的事：最近的任务排在最前面，点一下就接着上次的会话；也可以在某个 Agent 的某个工作区里新建任务。
 
-### 手机：Agent 对话
-
-| MiniMax Code | StepCode | DeepSeek Harness |
+| macOS | 简体中文 · 暗色 | iPhone |
 | --- | --- | --- |
-| ![MiniMax Code iOS](docs/screenshots/mcode-ios-chat.png) | ![StepCode iOS](docs/screenshots/stepcode-ios-chat.png) | ![DeepSeek Harness iOS](docs/screenshots/dsh-ios-chat.png) |
+| ![起始页](docs/screenshots/start-macos-light.png) | ![起始页 · 暗色](docs/screenshots/start-macos-dark-zh.png) | <img src="docs/screenshots/start-phone-light.png" width="260" alt="起始页 · iPhone"> |
 
-### 用量与剩余
+### 桌面：一个工作台，所有 Agent 的任务
 
-上下文窗口的剩余量直接显示在标题栏；点开后是本会话累计的输入/输出/缓存/思考 Token。数据来自各 Agent 的实时 usage 事件。
+左边是活动栏（Agent 与工作区文件）和侧栏（按工作区分组的任务）；中间每个任务一个标签页；右边是计划、用量和子代理；下面是输出、文件改动和子代理；状态栏显示连接、待审批和上下文剩余。各栏都能拖拽宽窄，并会被记住。
 
-![Usage](docs/screenshots/usage-sheet.png)
+![Agent Shell macOS 工作台](docs/screenshots/desk-macos-light.png)
 
-### 子代理
+![Agent Shell macOS 工作台 · 暗色](docs/screenshots/desk-macos-dark-zh.png)
 
-宽屏在右侧操作日志展开；竖屏是 chat 右侧的浮动状态列，点开后从右侧拉出二级窗口。
+### 并排、文件与改动
 
-| 宽屏 | 竖屏浮动列 | 竖屏详情 |
+窗口够宽时，把第二个任务、一处文件改动或一个文件放到旁边对照着看。工作区的文件在侧栏里就能浏览，开成只读的标签页，任务改过的文件带 `A` / `M` / `D` 标记。
+
+| 两个任务并排 | 文件开成标签页 | 文件树 + 并排看文件（暗色） |
 | --- | --- | --- |
-| ![Subagents macOS](docs/screenshots/subagents-macos.png) | ![Subagents rail](docs/screenshots/subagents-ios-rail.png) | ![Subagents detail](docs/screenshots/subagents-ios-detail.png) |
+| ![并排](docs/screenshots/desk-split-light.png) | ![文件标签页](docs/screenshots/desk-file-light.png) | ![并排看文件](docs/screenshots/desk-beside-dark.png) |
 
-更多历史截图在 [docs/screenshots/history](docs/screenshots/history)。
+| 文件改动（统一 diff / 前后对照） | 用量（暗色） | 命令面板 ⌘K |
+| --- | --- | --- |
+| ![文件改动](docs/screenshots/desk-diff-light.png) | ![用量](docs/screenshots/desk-usage-dark.png) | ![命令面板](docs/screenshots/desk-palette-light.png) |
+
+### 手机与 iPad
+
+手机上一次只看一个任务：任务栏管抽屉、切换任务、状态、停止和菜单；输入框上方的面板一拉就有改动、输出、子代理、计划和文件，停在收起 / 半 / 全三档上，键盘弹起时自己让开；改动和文件全屏打开，输入框始终在底部。iPad 横屏用桌面的工作台，竖屏用手机的这一套。
+
+| 对话 | 面板（半） | 面板（全） |
+| --- | --- | --- |
+| <img src="docs/screenshots/phone-talk-light.png" width="200" alt="对话"> | <img src="docs/screenshots/phone-panel-half-light.png" width="200" alt="面板 · 半"> | <img src="docs/screenshots/phone-panel-full-light.png" width="200" alt="面板 · 全"> |
+
+| 全屏改动 | 工作区文件 | 全屏文件 |
+| --- | --- | --- |
+| <img src="docs/screenshots/phone-diff-light.png" width="200" alt="全屏改动"> | <img src="docs/screenshots/phone-files-light.png" width="200" alt="工作区文件"> | <img src="docs/screenshots/phone-file-light.png" width="200" alt="全屏文件"> |
+
+| 抽屉 | 计划（暗色 · 简体中文） | iPad 横屏 | iPad 竖屏 |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/phone-drawer-light.png" width="200" alt="抽屉"> | <img src="docs/screenshots/phone-panel-plan-dark-zh.png" width="200" alt="计划"> | <img src="docs/screenshots/tablet-landscape-light.png" width="320" alt="iPad 横屏"> | <img src="docs/screenshots/tablet-portrait-light.png" width="200" alt="iPad 竖屏"> |
+
+改版前的界面截图在 [docs/screenshots/history](docs/screenshots/history)。
 
 ## 功能
 
-- **统一 Agent 入口**：ZCode / StepCode / MiniMax Code / DeepSeek Harness / Claude Code / Codex 使用各自原生图标，另有 Web URL、远程 ACP、本机 ACP。
+- **统一 Agent 入口**：ZCode / StepCode / MiniMax Code / DeepSeek Harness / Claude Code / Codex 使用各自原生图标，另有 Web URL、远程 Agent、本机 Agent。
 - **本机直连**：macOS 上 dsh / mcode / Claude / Codex 的 loopback 目标优先走本地 stdio，不经过桥接；LAN / 远程才走插件桥接。
 - **一个端口，一个 path 一个 Agent**：插件共享 `8790`，通过 `/zcode`、`/step`、`/mcode`、`/dsh`、`/claude`、`/codex` 区分。
 - **多工作区 / 任务恢复**：工作区目录来自各 Agent 自己的 session 存储；支持新建任务、恢复历史任务、回放对话。
-- **三栏宽屏**：264pt 任务侧栏（窄屏自动收成 64pt 图标栏）+ Agent 流 + 工作区面板。
-- **计划浮层**：计划固定在 chat 右上角，不占工作区 tab；手机和宽屏一致。
-- **文件改动与前后对照**：行级 diff，或“修改前 / 修改后”双栏全文。
-- **用量面板**：标题栏显示上下文剩余；点开查看已用/上限、百分比和本会话输入/输出/缓存/思考 Token。
-- **操作日志 / 子代理**：工具调用与子代理状态；子代理支持 prompt、结果、类型、模型展开。
-- **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、工作区只允许目录里列出的目录、帧/队列上限、日志脱敏。
+- **起始页**：最近打开的任务按时间排在最前，点一下回到那次会话；也可以在某个 Agent 的某个工作区里直接新建任务。添加、重命名、左滑删除、语言和开源许可都还在这一页。
+- **多任务工作台**：标签页是真会话，各自保存对话记录和阅读位置。每个 Agent 在线的会话数取自它自己报的上限（`maxHosts`，默认 2）：超出时让最久没碰的空闲任务让出会话，执行中和等待审批的从不让出；让出的任务标签变灰，点回去自动恢复。后台任务等审批时标签上有角标，带着运行中的任务离开会先确认。
+- **桌面布局（macOS / iPad 横屏）**：活动栏 48pt + 侧栏（默认 260pt）+ 标签页 + 辅助栏（计划 / 用量 / 子代理，默认 300pt，宽 1180 起）+ 底部面板（输出 / 文件改动 / 子代理，默认 220pt）+ 状态栏 24pt。宽窄随窗口让位，对话区不会被挤到 480pt 以下。
+- **并排**：宽 1440 起可以用 ⌥⌘ \、标签条上的按钮，或按住 option 点一个标签，把第二个任务、一处改动或一个文件放到旁边；所在的那一栏决定底部面板、状态栏和快捷键对谁生效。不到 1540 时辅助栏让位给两栏对话。
+- **工作区文件**：侧栏里的文件树（活动栏第一项，或 ⇧⌘E）只读浏览任务所在的工作区；文件按语言高亮，开成标签页，放在前面或旁边；任务改过的文件带 `A` / `M` / `D`，点标记直接看改动。
+- **手机与 iPad 竖屏**：任务栏（抽屉 · 标题下拉切任务 · 状态 · 停止 · 菜单）；对话全屏；输入框上方的上拉面板（文件改动 / 输出 / 子代理 / 计划 / 文件，三档吸附，键盘弹起时收起）；改动和文件全屏打开，输入框仍在底部。
+- **命令面板与快捷键**：⌘K 打开命令面板，按任务 / 显示 / 前往分组，列出全部命令；⌘T 新任务、⌘W 关闭、⌘B 侧栏、⌘J 底部面板、⌘\ 辅助栏、⇧⌘E 文件、⌥⌘→ / ⌥⌘← 切换标签、⌥⌘\ 并排、⌘1 起跳到标签（Windows / Linux 上是 Ctrl）。macOS 的菜单栏有应用 / 文件 / 编辑 / 显示 / 任务 / 前往 / 窗口菜单。
+- **计划与子代理**：桌面上计划、用量、子代理在辅助栏，子代理的详情也能放到底部面板；手机上是浮动的计划胶囊和子代理状态列，点开进上拉面板。
+- **文件改动与前后对照**：行级 diff，或“修改前 / 修改后”双栏全文；桌面上开成标签页，手机上全屏。
+- **用量面板**：状态栏显示上下文剩余，点开查看已用/上限、百分比和本会话输入/输出/缓存/思考 Token（手机上在任务栏的「⋯」菜单里）。
+- **传输安全**：bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、`mcpServers` 剥离、工作区只允许目录里列出的目录、帧/队列上限、日志脱敏；文件接口只读，只在自己的工作区内，跳过 `.git` 与密钥类文件。
 - **Agent 输出不可信**：聊天里的 Markdown 图片、小应用图标统一经 `RemoteFetch` 下载：自行解析并校验地址（拒绝回环 / 内网 / 链路本地，含 `127.1`、`2130706433` 等旧式写法），连的就是校验过的那个地址，逐跳复核重定向，单张 8 MiB、最多 4 个并发。
 - **三语 UI**：English / 简体中文 / 繁體中文，适配 320pt 与 2x 字号。
-- **开源许可可见**：首页底部「开源许可」打开 Flutter `LicenseRegistry`，汇总 App 内所有 Dart/Flutter 包；完整第三方文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [legal/](legal/)。
+- **开源许可可见**：起始页底部「开源许可」打开 Flutter `LicenseRegistry`，汇总 App 内所有 Dart/Flutter 包；完整第三方文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [legal/](legal/)。
 
 ## 项目结构
 
 ```text
 agent-shell/
-├── client/           Flutter 客户端（iOS / macOS，当前以 iOS 为主）
+├── client/           Flutter 客户端（macOS / iOS），工作台在 client/lib/workbench/
 ├── plugins/          每个 Agent 一个原生插件包 + 共享 hub core
-├── docs/screenshots/ README 与版本记录使用的截图
+├── docs/             GitHub Pages（index.html）与截图
+├── scripts/          第三方许可证清单的生成脚本
 ├── legal/            第三方许可证原文（Flutter/CocoaPods/Rust）
 ├── LICENSE           AGPL-3.0-only
 ├── NOTICE.md         项目定位、商标与许可证声明
@@ -117,8 +143,9 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 
 ## 已验证
 
-- Flutter：`flutter test` 175/175，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
-- 插件：`node --test plugins/test` 88/88，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例，以及 StepCode 适配器的 MCP 预检
+- Flutter：`flutter test` 330/330，`flutter analyze` 0 error / 0 warning（剩余为 `material_ui` 迁移等 info）
+- 插件：`node --test plugins/test` 94/94，不依赖已安装的 Agent CLI；含一条从 HTTP / WebSocket 入口到子进程的端到端用例、StepCode 适配器的 MCP 预检，以及工作区文件接口的只读与越界用例
+- 工作台：桌面 1440×900 / 1180×820 / 900×640、并排与文件 1600×1000、手机 390×844 / 320×568、iPad 横竖屏，都有 widget 测试（替身会话）与逐张过目的截图；macOS 上另用 demo 构建实拍了亮 / 暗、并排、文件、改动、用量与命令面板
 - StepCode 启动：SDK host 要等配置里全部 MCP 服务器连上或超时才应答 `initialize`。本机停用 4 个启动不了的条目、给 13 个远程 / npx 条目设 `startup_timeout_sec = 10`、给 npx 条目限制 npm 等 registry 的时间后，经桥接实测新任务 2.5–3.3 秒、恢复任务 2.9 秒（改动前 30.5 秒）
 - 真实对话：MiniMax Code、StepCode、DeepSeek Harness 均完成 macOS + iOS 模拟器收发
 - 插件拓扑：step / zcode / mcode / dsh / claude / codex 的 hub / link 两种注册方式
@@ -127,6 +154,8 @@ Agent Shell 只做三件事：**发现并保存 Agent 入口**、**建立 transp
 ## 已知限制
 
 - 桥接 token 默认强制（含 loopback）：客户端把 token 存在系统安全存储（iOS Keychain / macOS `0600` 文件），以 `Authorization: Bearer` 发送，不再出现在 URL 和偏好设置里；同机桥接由桌面端自动读取 `bridge-token`。只想在自己独占的机器上关掉时设 `AGENT_SHELL_REQUIRE_TOKEN=0`（仅对 loopback 生效）
+- 工作区文件需要更新后的插件：旧版桥接对 `/files`、`/file` 没有回应，客户端会说「桥接不提供文件」；文件只读，单个超过 1 MiB 的只给开头，二进制文件只提示不显示；用 `AGENT_SHELL_ALLOW_ANY_CWD` 打开的、不在目录里的工作区不能浏览
+- 并排只在窗口宽 1440 起出现，并排时辅助栏要到 1540 才放得下；文件改动与文件标签页都是只读的，不能编辑或保存
 - WebView 仍允许跨 http(s) 导航；`lastUrl` 只持久化应用自身 origin 的地址，注入脚本也只在该 origin 执行
 - StepCode 的 host 按「工作区 + 任务」区分，不同任务各自一个进程；同一任务的第二个客户端会被拒绝（1013），不会并发恢复同一会话
 - 用量面板当前同步 Agent 上报的上下文/会话 Token；账号套餐额度（Token Plan / 5h / weekly）需要各 vendor 的第一方 quota API，尚未统一接入

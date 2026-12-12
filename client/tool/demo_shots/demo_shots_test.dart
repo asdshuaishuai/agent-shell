@@ -9,9 +9,11 @@ import 'package:agent_shell_mvp/services/bridge_agents.dart';
 import 'package:agent_shell_mvp/workbench/recent_tasks.dart';
 import 'package:agent_shell_mvp/ui/app_theme.dart';
 import 'package:agent_shell_mvp/workbench/demo/demo_workbench.dart';
+import 'package:agent_shell_mvp/workbench/panes/files_pane.dart';
 import 'package:agent_shell_mvp/workbench/shell/compact_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/shell/wide_workbench_shell.dart';
 import 'package:agent_shell_mvp/workbench/views/file_change_view.dart';
+import 'package:agent_shell_mvp/workbench/views/file_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -20,8 +22,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Renders the workbench with the fixed data of the demo, to look the layouts
-/// over where no screen can be reached: a phone's panel, its full-screen
-/// diff and its drawer, and a tablet held sideways.
+/// over where no screen can be reached: a phone's panel, its files, its
+/// full-screen diff and its drawer, a tablet held either way, and the start
+/// page. A desk is drawn here too, in the type a test keeps.
 ///
 /// It asserts nothing, and runs only when asked:
 ///
@@ -30,9 +33,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// The pictures land in `/tmp/agent-shell-shots/tests`, with real type where
 /// the machine has it (the Roboto of the Flutter SDK, Arial Unicode for
 /// Chinese, Menlo for code); without those a test draws every glyph as a box.
+/// The shadows are drawn as a device draws them too, blurred.
 /// What a device draws around the app, its status bar and its home indicator,
 /// is not in the pictures; only the padding it leaves is.
 void main() {
+  // The shadows a device draws, not the hard edge a test puts in their place.
+  _ShotBinding();
   final out = Directory('/tmp/agent-shell-shots/tests');
   final shotKey = GlobalKey();
 
@@ -135,6 +141,54 @@ void main() {
     await shoot(tester, 'desktop-1440-light-en', 1);
   });
 
+  testWidgets('a desktop, dark, in Chinese', (tester) async {
+    await open(
+      tester,
+      const DemoOptions(dark: true, locale: Locale('zh')),
+      const Size(1440, 900),
+    );
+    await play(tester);
+    await shoot(tester, 'desktop-1440-dark-zh', 1);
+  });
+
+  testWidgets('a wide desktop with a task beside the one in front', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      const DemoOptions(split: 'task'),
+      const Size(1600, 1000),
+    );
+    await play(tester);
+    await shoot(tester, 'desktop-split-1600-light-en', 1);
+  });
+
+  testWidgets(
+    'a wide desktop with the files of the workspace, one of them beside',
+    (tester) async {
+      await open(
+        tester,
+        const DemoOptions(files: 'beside'),
+        const Size(1600, 1000),
+      );
+      await play(tester);
+      expect(find.byType(FileView), findsOneWidget);
+      await shoot(tester, 'desktop-files-1600-light-en', 1);
+    },
+  );
+
+  testWidgets('a tablet held upright', (tester) async {
+    await open(
+      tester,
+      const DemoOptions(),
+      const Size(820, 1180),
+      padding: const FakeViewPadding(top: 24, bottom: 20),
+    );
+    await play(tester);
+    expect(find.byType(CompactWorkbenchShell), findsOneWidget);
+    await shoot(tester, 'tablet-portrait-light-en', 1);
+  });
+
   testWidgets('a desktop at its smallest, 900 by 640', (tester) async {
     await open(
       tester,
@@ -193,6 +247,29 @@ void main() {
     await rest(tester);
     expect(find.byType(FileDiffView), findsOneWidget);
     await shoot(tester, 'phone-diff-light-en', 2);
+  });
+
+  testWidgets('a phone with the files of the workspace, and one of them', (
+    tester,
+  ) async {
+    await phone(tester);
+    await tester.tap(tooltip('workbench.files'));
+    await rest(tester);
+    // The whole way up: the tree needs the room.
+    await tester.tap(tooltip('workbench.collapsePanel'));
+    await rest(tester);
+    await shoot(tester, 'phone-files-light-en', 2);
+
+    Finder inTree(String text) =>
+        find.descendant(of: find.byType(FilesPane), matching: find.text(text));
+    for (final folder in const ['client', 'lib', 'workbench']) {
+      await tester.tap(inTree(folder));
+      await rest(tester);
+    }
+    await tester.tap(inTree('workbench_controller.dart'));
+    await rest(tester, 12);
+    expect(find.byType(FileView), findsOneWidget);
+    await shoot(tester, 'phone-file-light-en', 2);
   });
 
   testWidgets('a phone with its drawer open', (tester) async {
@@ -373,6 +450,14 @@ void main() {
     await startPage(tester, size: const Size(1440, 900), firstRun: true);
     await shoot(tester, 'start-first-run-1440-light-en', 1);
   });
+}
+
+/// The binding of a test, with the shadows a device draws. A test leaves the
+/// shadows out and draws a hard edge where each would be, which makes a
+/// picture say of a floating button that it has a dark ring.
+class _ShotBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  bool get disableShadows => false;
 }
 
 ThemeData _theme(Brightness brightness) {
