@@ -2,6 +2,7 @@ import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/models/workspace_selection.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
 import 'package:agent_shell_mvp/services/workspace_files.dart';
+import 'package:agent_shell_mvp/ui/app_widgets.dart';
 import 'package:agent_shell_mvp/workbench/chrome/tab_strip.dart';
 import 'package:agent_shell_mvp/workbench/panes/files_pane.dart';
 import 'package:agent_shell_mvp/workbench/views/file_change_view.dart';
@@ -10,6 +11,7 @@ import 'package:agent_shell_mvp/workbench/views/file_view.dart';
 import 'package:agent_shell_mvp/workbench/workbench_page.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show ColoredBox;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_agent_session.dart';
@@ -375,6 +377,18 @@ void main() {
       await settle(tester);
       expect(fileView(), findsOneWidget);
       expect(find.text('One line.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: fileView(),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is ColoredBox &&
+                widget.color == editorColor(tester.element(fileView())),
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the file has a ground of its own over the conversation',
+      );
       expect(
         find.byType(TaskComposer),
         findsOneWidget,

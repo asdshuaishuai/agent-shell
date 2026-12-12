@@ -164,13 +164,17 @@ class _FileViewState extends State<FileView> {
             ? null
             : widget.files.textOf(folder, widget.path);
         if (text != null) _linesOf(context, text);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _strip(context, text),
-            _notice(context, folder, text),
-            Expanded(child: _body(context, folder, text)),
-          ],
+        // Its own ground, wherever it is shown: over a conversation too.
+        return ColoredBox(
+          color: editorColor(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _strip(context, text),
+              _notice(context, folder, text),
+              Expanded(child: _body(context, folder, text)),
+            ],
+          ),
         );
       },
     );
