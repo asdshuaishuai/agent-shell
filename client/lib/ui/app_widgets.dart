@@ -564,7 +564,7 @@ class PanelFrame extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (header != null) header!,
+            ?header,
             Expanded(child: child),
           ],
         ),

@@ -327,7 +327,7 @@ class _ConversationViewState extends State<ConversationView> {
               constraints: BoxConstraints(maxWidth: wide ? 820 : 760),
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: () => FocusScope.of(context).unfocus(),
+                onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
                 child: ListView.builder(
                   controller: _scroll,
                   padding: EdgeInsets.fromLTRB(
@@ -437,39 +437,43 @@ class _ConversationViewState extends State<ConversationView> {
       s.t('acp.suggest2'),
       s.t('acp.suggest3'),
     ];
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ShellMark(size: 44),
-            const SizedBox(height: 16),
-            Text(s.t('acp.emptyTitle'), style: theme.textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              s.t('acp.emptyBody'),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ShellMark(size: 44),
+              const SizedBox(height: 16),
+              Text(s.t('acp.emptyTitle'), style: theme.textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(
+                s.t('acp.emptyBody'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final prompt in prompts)
-                  ActionChip(
-                    label: Text(prompt),
-                    onPressed: _task.canSend
-                        ? () => _sendSuggestion(prompt)
-                        : null,
-                  ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final prompt in prompts)
+                    ActionChip(
+                      label: Text(prompt),
+                      onPressed: _task.canSend
+                          ? () => _sendSuggestion(prompt)
+                          : null,
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

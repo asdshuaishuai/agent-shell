@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_highlight/themes/github.dart';
 
@@ -18,6 +17,9 @@ import 'task_controller.dart';
 import '../ui/adaptive_layout.dart';
 import '../ui/app_background.dart';
 import '../ui/haptics.dart';
+import 'chrome/command_palette.dart';
+import 'chrome/commands.dart';
+import 'chrome/menu_bar.dart';
 import '../widgets/subagent_detail.dart';
 import '../widgets/usage_sheet.dart';
 import 'layout_store.dart';
@@ -73,6 +75,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   late final TranscriptResources _resources;
   final _highlighter = CodeHighlighter(githubTheme);
 
+  /// Where the focus rests when nothing in the workbench holds it, so that the
+  /// keys keep being heard.
+  final _keys = FocusScopeNode(debugLabel: 'workbench');
+
   /// What the user typed to each task and has not sent yet.
   final _drafts = <String, TextEditingController>{};
 
@@ -101,6 +107,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       showSubagent: _showSubagent,
       showAllSubagents: _showAllSubagents,
       showUsage: _showUsage,
+      showPalette: _showPalette,
       showWaiting: _showWaiting,
       goHome: () => unawaited(_leave(home: true)),
     );
@@ -108,6 +115,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       highlighter: _highlighter,
       draftFor: _draftFor,
     );
+    FocusManager.instance.addListener(_keepTheKeys);
     unawaited(_start());
   }
 
@@ -119,10 +127,31 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       // The tasks end first, so nothing is left to be told of a change.
       unawaited(workbench.close().whenComplete(workbench.dispose));
     }
+    FocusManager.instance.removeListener(_keepTheKeys);
+    _keys.dispose();
     for (final draft in _drafts.values) {
       draft.dispose();
     }
     super.dispose();
+  }
+
+  /// Brings the focus back once it has been let go past the workbench.
+  ///
+  /// A key is heard only from inside the workbench. What lets go of the focus
+  /// hands it to the scope around itself, and a scope that lets go hands it
+  /// to the scope around *it*: out past the workbench, where no key is heard
+  /// and nothing shows it. So whenever the focus sits on one of the scopes
+  /// around the workbench, the workbench takes it back. A dialog or a menu
+  /// holds the focus in a tree of its own, beside the workbench, and is left
+  /// alone.
+  void _keepTheKeys() {
+    if (!mounted) return;
+    for (FocusNode? node = _keys.parent; node != null; node = node.parent) {
+      if (node.hasPrimaryFocus) {
+        _keys.requestFocus();
+        return;
+      }
+    }
   }
 
   /// Reads the arrangement the user left, then opens the agent's task.
@@ -513,6 +542,28 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
   }
 
+  /// Opens the palette over whatever is in front, with every command the
+  /// workbench has right now.
+  void _showPalette() {
+    final workbench = _workbench;
+    if (workbench == null || !mounted) return;
+    unawaited(
+      showCommandPalette(
+        context,
+        _commands(workbench, MediaQuery.sizeOf(context)),
+      ),
+    );
+  }
+
+  /// What a key, the palette or the menu bar can make the workbench do now.
+  List<WorkbenchCommand> _commands(WorkbenchController workbench, Size size) =>
+      workbenchCommands(
+        workbench,
+        _actions,
+        wide: useWorkspaceSplit(size),
+        auxAllowed: useAuxiliaryBar(size),
+      );
+
   /// Running a turn, or waiting for the user: what leaving or closing would
   /// cut short.
   bool _wouldCutShort(TaskController controller) =>
@@ -575,25 +626,45 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         ),
       );
     }
-    final wide = useWorkspaceSplit(MediaQuery.sizeOf(context));
-    return PopScope(
-      canPop: workbench.restlessTasks == 0,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_leave());
-      },
-      child: wide
-          ? WideWorkbenchShell(
-              key: const ValueKey('workbench-wide'),
-              workbench: workbench,
-              actions: _actions,
-              resources: _resources,
-            )
-          : CompactWorkbenchShell(
-              key: const ValueKey('workbench-compact'),
-              workbench: workbench,
-              actions: _actions,
-              resources: _resources,
-            ),
+    final size = MediaQuery.sizeOf(context);
+    final wide = useWorkspaceSplit(size);
+    final commands = _commands(workbench, size);
+    // The keys and the menu bar offer the same commands as the palette.
+    return WorkbenchMenuBar(
+      commands: commands,
+      onPalette: () => unawaited(showCommandPalette(context, commands)),
+      child: CallbackShortcuts(
+        bindings: {
+          WorkbenchMenuBar.paletteKey: () =>
+              unawaited(showCommandPalette(context, commands)),
+          for (final command in commands)
+            if (command.shortcut != null && command.run != null)
+              command.shortcut!: command.run!,
+        },
+        child: FocusScope(
+          node: _keys,
+          autofocus: true,
+          child: PopScope(
+            canPop: workbench.restlessTasks == 0,
+            onPopInvokedWithResult: (didPop, result) {
+              if (!didPop) unawaited(_leave());
+            },
+            child: wide
+                ? WideWorkbenchShell(
+                    key: const ValueKey('workbench-wide'),
+                    workbench: workbench,
+                    actions: _actions,
+                    resources: _resources,
+                  )
+                : CompactWorkbenchShell(
+                    key: const ValueKey('workbench-compact'),
+                    workbench: workbench,
+                    actions: _actions,
+                    resources: _resources,
+                  ),
+          ),
+        ),
+      ),
     );
   }
 }

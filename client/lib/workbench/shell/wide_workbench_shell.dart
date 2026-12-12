@@ -116,23 +116,22 @@ class WideWorkbenchShell extends StatelessWidget {
     final diff = w.activeDiff;
 
     final tabs = <TabItem>[
-      for (final entry in w.registry.tasks) ...[
-        TabItem(
-          id: entry.id,
-          title: entry.title,
-          icon: Icons.chat_bubble_outline_rounded,
-          state: tabStateOf(entry.controller),
-          detail: '${entry.controller.app.name} · ${entry.title}',
-        ),
-        for (final tab in w.diffTabs)
-          if (tab.taskId == entry.id)
-            TabItem(
-              id: tab.id,
-              title: tab.file.path.split('/').last,
-              icon: Icons.difference_outlined,
-              detail: tab.file.path,
-            ),
-      ],
+      for (final tab in w.tabs)
+        switch (tab) {
+          TaskEntry() => TabItem(
+            id: tab.id,
+            title: tab.title,
+            icon: Icons.chat_bubble_outline_rounded,
+            state: tabStateOf(tab.controller),
+            detail: '${tab.controller.app.name} · ${tab.title}',
+          ),
+          DiffTab() => TabItem(
+            id: tab.id,
+            title: tab.file.path.split('/').last,
+            icon: Icons.difference_outlined,
+            detail: tab.file.path,
+          ),
+        },
     ];
 
     final usage = controller?.usage;
@@ -217,11 +216,8 @@ class WideWorkbenchShell extends StatelessWidget {
                   tabs: tabs,
                   activeId: diff?.id ?? task?.id,
                   onSelect: (id) {
-                    final entry = w.registry.byId(id);
-                    if (entry != null) {
-                      w.activateTask(entry);
-                    } else {
-                      w.activateDiff(id);
+                    for (final tab in w.tabs) {
+                      if (tab.id == id) w.activateTab(tab);
                     }
                   },
                   onClose: (id) {
@@ -235,6 +231,12 @@ class WideWorkbenchShell extends StatelessWidget {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      _StripButton(
+                        icon: Icons.manage_search_rounded,
+                        tooltip: s.t('workbench.palette'),
+                        onPressed: actions.showPalette,
+                      ),
+                      const SizedBox(width: 2),
                       _StripButton(
                         icon: Icons.add_rounded,
                         tooltip: s.t('sidebar.newTask'),

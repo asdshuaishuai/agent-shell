@@ -24,10 +24,10 @@ Future<void> until(bool Function() condition) async {
 }
 
 class TrackedSession extends FakeAgentSession {
-  TrackedSession([this.sessionId = 'fake-session']);
+  TrackedSession([String? sessionId = 'fake-session']) {
+    this.sessionId = sessionId;
+  }
 
-  @override
-  String? sessionId;
   bool closed = false;
 
   @override
@@ -77,7 +77,7 @@ void main() {
     await registry.closeAll();
   });
 
-  AcpPermissionRequest _request(String id) => AcpPermissionRequest(
+  AcpPermissionRequest request(String id) => AcpPermissionRequest(
     id: id,
     toolName: 'Bash',
     options: const [
@@ -355,8 +355,8 @@ void main() {
       () =>
           first.controller.session != null && second.controller.session != null,
     );
-    (first.controller.session as TrackedSession).emit(_request('p1'));
-    (second.controller.session as TrackedSession).emit(_request('p2'));
+    (first.controller.session as TrackedSession).emit(request('p1'));
+    (second.controller.session as TrackedSession).emit(request('p2'));
     await until(
       () => calls.where((call) => call.method == 'showApproval').length == 2,
     );
@@ -365,7 +365,7 @@ void main() {
     final item = first.controller.items.firstWhere(
       (item) => item.kind == ChatItemKind.permission,
     );
-    await first.controller.respondPermission(item, _request('p1').options.last);
+    await first.controller.respondPermission(item, request('p1').options.last);
     for (var i = 0; i < 20; i++) {
       await delivered();
     }

@@ -328,6 +328,7 @@ Future<MiniApp?> showAddAcpDialog(BuildContext context) async {
     if (!await confirmPlaintextTransport(context, address)) {
       return null;
     }
+    if (!context.mounted) return null;
     final target = await _storeBridgeToken(context, address, token.text);
     if (!context.mounted) return null;
     return MiniApp(
@@ -471,6 +472,7 @@ Future<MiniApp?> showAddDshAcpDialog(BuildContext context) async {
     if (!await confirmPlaintextTransport(context, address)) {
       return null;
     }
+    if (!context.mounted) return null;
     final target = await _storeBridgeToken(context, address, token.text);
     if (!context.mounted) return null;
     return MiniApp(
@@ -552,6 +554,7 @@ Future<MiniApp?> showAddBridgeAgentDialog(
     if (!await confirmPlaintextTransport(context, address)) {
       return null;
     }
+    if (!context.mounted) return null;
     final target = await _storeBridgeToken(context, address, token.text);
     if (!context.mounted) return null;
     return MiniApp(

@@ -9,16 +9,7 @@ import 'layout_store.dart';
 import 'task_registry.dart';
 import 'workspace_change.dart';
 
-/// A file's change, shown in a tab of its own.
-class DiffTab {
-  const DiffTab({required this.id, required this.taskId, required this.file});
-
-  final String id;
-
-  /// The task whose change it is: the tab goes when the task does.
-  final String taskId;
-  final WorkspaceFileChange file;
-}
+export 'task_registry.dart' show DiffTab;
 
 /// What the workbench has open and how it is arranged.
 ///
@@ -194,6 +185,28 @@ class WorkbenchController extends ChangeNotifier {
   int _diffsCreated = 0;
 
   List<DiffTab> get diffTabs => List.unmodifiable(_diffTabs);
+
+  /// The tabs in their order: each task, then the changes opened from it.
+  List<WorkbenchTab> get tabs => [
+    for (final entry in registry.tasks) ...[
+      entry,
+      for (final tab in _diffTabs)
+        if (tab.taskId == entry.id) tab,
+    ],
+  ];
+
+  /// The tab in front: a change when one is shown, else the task.
+  WorkbenchTab? get activeTab => activeDiff ?? activeTask;
+
+  /// Puts [tab] in front.
+  void activateTab(WorkbenchTab tab) {
+    switch (tab) {
+      case TaskEntry():
+        activateTask(tab);
+      case DiffTab():
+        activateDiff(tab.id);
+    }
+  }
 
   DiffTab? get activeDiff {
     final id = _activeDiffId;

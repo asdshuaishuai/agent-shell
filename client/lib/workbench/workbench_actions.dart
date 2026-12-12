@@ -19,6 +19,7 @@ class WorkbenchActions {
     required this.showSubagent,
     required this.showAllSubagents,
     required this.showUsage,
+    required this.showPalette,
     required this.showWaiting,
     required this.goHome,
   });
@@ -46,6 +47,9 @@ class WorkbenchActions {
   final void Function(TaskEntry entry, SubagentInfo subagent) showSubagent;
   final void Function(TaskEntry entry) showAllSubagents;
   final VoidCallback showUsage;
+
+  /// Opens the palette over the workbench.
+  final VoidCallback showPalette;
 
   /// Brings the task that has waited for the user longest in front.
   final VoidCallback showWaiting;

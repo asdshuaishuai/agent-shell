@@ -14,6 +14,10 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
 
+    // The tabs are the workbench's own, inside the window: the system's tabs
+    // of windows are not wanted.
+    self.tabbingMode = .disallowed
+
     // Agent Shell is a workspace app: start wide enough for chat + files/plan.
     // Apply after Flutter installs its view; the window controller can restore
     // its storyboard size during the first run loop pass.

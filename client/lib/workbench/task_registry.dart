@@ -8,9 +8,17 @@ import '../models/workspace_selection.dart';
 import '../services/bridge_agents.dart';
 import '../services/live_activity_service.dart';
 import 'task_controller.dart';
+import 'workspace_change.dart';
+
+/// What a tab of the workbench holds: a task, or the change to a file that
+/// a task made.
+sealed class WorkbenchTab {
+  /// What the tab strip, the palette and the keys know the tab by.
+  String get id;
+}
 
 /// A task the workbench keeps open, i.e. one tab.
-class TaskEntry {
+class TaskEntry implements WorkbenchTab {
   TaskEntry({
     required this.id,
     required this.controller,
@@ -19,8 +27,11 @@ class TaskEntry {
   });
 
   /// Stable for as long as the workbench lives.
-  final String id;
   final TaskController controller;
+
+  /// The task this tab shows; see [WorkbenchTab.id].
+  @override
+  final String id;
 
   /// Agents served by one bridge share a host pool; this is whose.
   final String agentId;
@@ -286,4 +297,16 @@ class TaskRegistry extends ChangeNotifier {
     final bridge = BridgeAgent.forTransport(spec?.transport);
     return bridge?.id ?? spec?.transport.name ?? app.id;
   }
+}
+
+/// A file's change, shown in a tab of its own.
+class DiffTab implements WorkbenchTab {
+  const DiffTab({required this.id, required this.taskId, required this.file});
+
+  @override
+  final String id;
+
+  /// The task whose change it is: the tab goes when the task does.
+  final String taskId;
+  final WorkspaceFileChange file;
 }

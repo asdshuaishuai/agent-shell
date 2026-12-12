@@ -107,7 +107,7 @@ void main() {
       await openWorkbench(tester, app: stepApp(), size: const Size(1180, 800));
       await settle(tester);
       expect(find.text(AppStrings.current.t('workspace.plan')), findsWidgets);
-      expect(find.byTooltip('Hide the side panel'), findsOneWidget);
+      expect(find.byTooltip('Hide plan and details'), findsOneWidget);
 
       await openWorkbench(tester, app: stepApp(), size: const Size(1100, 760));
       await settle(tester);
@@ -136,7 +136,7 @@ void main() {
       );
       expect(tester.getRect(find.byType(TaskComposer)).height, lessThan(120));
 
-      await tester.tap(find.byTooltip('Hide the panel'));
+      await tester.tap(find.byTooltip('Hide output and changes'));
       await settle(tester);
       expect(find.text('Output'), findsNothing);
       expect(tester.takeException(), isNull);
