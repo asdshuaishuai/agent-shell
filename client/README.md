@@ -72,7 +72,7 @@ flutter run -d macos
 - **辅助栏**（默认 300pt，240–480，默认打开）：计划 / 用量 / 子代理详情，宽 1180 起才出现；并排时要到 1540。页签旁的按钮打开当前任务的「模型与设置」，它不是第四个页签：四个页签会全变成只有图标
 - **底部面板**（默认 220pt，120–520，默认收起）：输出 / 文件改动 / 子代理
 - **状态栏**（24pt）：连接状态、合计的待审批数（点一下跳到第一个在等的任务）、上下文剩余（点开是用量）、工作区 · 任务、当前模型（任务有设置且放得下时，点开是模型与设置）、Agent
-- **模型与设置**（`views/task_settings_view.dart`，辅助栏里是 `panes/settings_pane.dart`）：当前任务用的是哪个模型、请求发往哪个端点、它是怎么连上的（Agent、地址、工作区、会话 id），以及这个 Agent 允许改的其它设置。入口都在任务上：输入框下方的芯片（模型 / 思考 / 审批，放得下时逐个出现，键盘弹起时收起）、状态栏里的模型名、辅助栏页签旁的按钮、⌘K 和「任务」菜单里的「模型与设置」。宽窗口在辅助栏展开，窄窗口弹对话框，手机弹底部面板。空闲时改的随下一轮生效并标出来，进行中改的立刻到达；选过的按 Agent 记在 `agent_settings_v1`，新任务连上后沿用，Agent 不再提供的不再问。Agent 没有任何可选项时这些入口都不出现
+- **模型与设置**（`views/task_settings_view.dart`，辅助栏里是 `panes/settings_pane.dart`）：当前任务用的是哪个模型、请求发往哪个端点、它是怎么连上的（Agent、地址、工作区、会话 id），以及这个 Agent 允许改的其它设置。入口都在任务上：输入框下方的芯片（模型 / 思考 / 审批，放得下时逐个出现，键盘弹起时收起）、状态栏里的模型名、辅助栏页签旁的按钮、⌘K 和「任务」菜单里的「模型与设置」。宽窗口在辅助栏展开，窄窗口弹对话框，手机弹底部面板。空闲时改的随下一轮生效并标出来，进行中改的立刻到达主机、从它的下一次请求起生效；选过的按 Agent 记在 `agent_settings_v1`，新任务连上后沿用，Agent 不再提供的不再问。Agent 没有任何可选项时这些入口都不出现
 - **计划与子代理**：辅助栏的「子代理」面板列出子代理并展开详情；对话右上角的浮动状态列点一个就跳到它的卡片。辅助栏关着、放着别的面板或放不下时，点状态列进底部面板的「子代理」，用量改为弹出面板，计划浮在对话右上角
 - 每条边都能拖，位置存进 `workbench_layout_v1`（`lib/workbench/layout_store.dart`），下次打开还在原处
 - 窗口不够宽时各栏依次让位：并排时辅助栏要到 1540；侧栏放不下就只剩活动栏；侧栏的最大宽度也随窗口收窄。对话区始终保住 480pt（并排时两栏各 480pt）
@@ -225,8 +225,8 @@ macOS entitlements 已关闭 App Sandbox，并开了 network client/server，方
 ## 已验证
 
 - `flutter analyze`：0 error / 0 warning（info 只剩 `package:flutter/material.dart` 的弃用提示，和 `tool/` 里的 `avoid_print`）
-- `flutter test`：401/401 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
-- 模型与设置（真实主机）：客户端自己的 `StepSession` / `TaskController` 连真实的 StepCode（私有桥接 8799 + 测试模型）——连上就知道当前模型、列出 7 个可选模型；空闲时选的随下一次 `query.start` 发出并被开头的 `init` 证实；回合进行中改思考强度、审批方式和模型都被接受并显示；换一个任务后沿用上次的选择；选了主机没有的模型时对话里给出提示。MiniMax Code、DeepSeek Harness、Claude Code、Codex 各连真实的本机进程（不发提示词），读它们实际公布的选项并逐项重选当前值；ZCode 经私有桥接，它的适配器不公布任何选项。实测改正的偏差见根目录 README 的「已验证」
+- `flutter test`：402/402 通过。工作台这一部分：桌面 1440×900 / 1180×820 / 900×640、并排 1600×1000、手机 390×844 / 320×568、iPad 横竖屏的布局与快捷键；两个任务之间的切换、会话容量与让出、恢复；后台任务的审批角标与合计的待审批数、离开确认；起始页的最近任务；工作区文件的目录、标签页、并排、改动标记，和手机上的全屏文件；代码高亮跟随主题。其余是桥接 token 迁移与 401 更新、Step 帧超限、StepCode 启动期警告与慢启动提示、对话记录配额、扫码 payload、A2UI、三语文案一致性与协议中性文案、320pt + 2x 字号、图标解析与缓存、Diff 行级渲染、传输安全判定/脱敏
+- 模型与设置（真实主机）：客户端自己的 `StepSession` / `TaskController` 连真实的 StepCode（私有桥接 8799 + 测试模型）——连上就知道当前模型、列出 7 个可选模型；空闲时选的随下一次 `query.start` 发出并被开头的 `init` 证实；回合进行中改思考强度、审批方式和模型都被接受并显示；换一个任务后沿用上次的选择；选了主机没有的模型时对话里给出提示。换模型是真的换了：在 `step/step-3.7-flash` 上跑了一轮，开头的 `init` 和 StepCode 自己的会话记录都写着这个模型；另一轮进行到一半切过去，之后的那次回复由它答，切换时已经在生成的那一次仍由原模型完成。MiniMax Code、DeepSeek Harness、Claude Code、Codex 各连真实的本机进程（不发提示词），读它们实际公布的选项并逐项重选当前值。ZCode 经客户端自己的 `AcpSession` / `TaskController` 连真实的 app-server（私有桥接，不发提示词）：一连上就列出 26 个模型、四个模式和思考档位，逐个切换模式、换模型再换回、改思考档位都被接受并显示。实测改正的偏差见根目录 README 的「已验证」
 - 安全链路实测：桥接 `bridge-token` 0600 自动生成；严格模式无 token 401、错 token 401、正确 token 200；带浏览器 `Origin` 的 WS 升级 403、原生 Dart `WebSocket` 101；`AGENT_SHELL_TLS_CERT/KEY` 下 `https` 200 + `wss` 101；MiniMax Code 经新桥 `initialize` → `session/new` 成功，macOS 客户端显示「已连接」
 - `flutter build macos --debug`：✓ Built `agent_shell_mvp.app`（显示名 Agent Shell）
 - `flutter build ios --simulator --debug`：✓ Built `Runner.app`，iPhone 18 Pro 安装启动成功
@@ -402,6 +402,7 @@ StepCode 的 `step --sdk-stdio` 使用 `step-agent-sdk` v1：4 字节大端长�
 - `query.start`（不带提示词）只让主机回一条开头消息和一条 `num_turns: 0` 的结果，不调用模型：客户端用它在一连上时知道当前模型，结果那条不会被当成一轮结束；真正的提示词会等它回来再发，因为主机一次只服务一个 query
 - `query.start` 的 `options`：`permissionMode`、`hasPermissionCallback`、`model`、`maxThinkingTokens`；开头消息里的 `model` / `permissionMode` 是这一轮实际生效的
 - `query.set_model` / `query.set_max_thinking_tokens` / `query.set_permission_mode` 只在有回合进行中时有效，帧上要带 `sessionId`（回合的 queryId 或 sessionId 都认）；没有回合时回 `SESSION_NOT_FOUND`，所以空闲时改的先记下，随下一次 `query.start` 发出；回合刚结束那一下撞上的也这样处理
+- 回合中的 `query.set_model` 被接受后，从主机的下一次请求起才是新模型：切换时已经在生成的那一次仍由原模型完成。实测是一轮里切过去之后，紧接着的一次工具调用还是旧模型，再往后的回复是新模型
 - 思考强度按 token 数换算：关闭 0、最低 1999、低 7999、中 19999、高 49999、超高 50000，主机的回答带换算后的 `level`；审批方式是 `default` / `acceptEdits` / `plan` / `bypassPermissions` / `dontAsk`
 - 主机的拒绝：没有的模型是 `MODEL_UNAVAILABLE`（回合中）或 `CONFIG_INVALID`（开头的 `options`），不认识的审批方式是 `CONFIG_INVALID`，另一轮还在跑是 `SESSION_BUSY`
 - `initialize` → `query.start` / `query.interrupt`
@@ -424,7 +425,7 @@ ZCode 默认是 Web 小应用（`https://zcode.z.ai/`）；保留 Web 的同时�
 marketplace.json                # 本地 marketplace
 mcp-server.mjs                  # MCP connector + status/workspaces 工具，启动桥接
 bridge.mjs                      # 入口：serveAgent(createZcodeAdapter)
-adapter.mjs                     # ZCode JSON-RPC ↔ ACP 翻译 + session/list 工作区目录
+adapter.mjs                     # ZCode JSON-RPC ↔ ACP 翻译 + session/list 工作区目录 + 会话设置（模式 / 模型 / 思考档位）
 core/                           # 共享底层通信（打包时打进包内）
 skills/agent-shell-zcode/       # 插件说明
 legacy/                         # 重构前的原文件
@@ -452,8 +453,9 @@ ZCode 桌面端/CLI 加载插件后会启动：
 - `session/requestRuntimePreferences`、`interaction/requestOfficialMcpAuthHeaders`、`session/readReplyLanguage` 由 bridge 自动应答，不需要用户操作
 - 一个 bridge 进程内按 workspace 复用 `zcode app-server`（默认最多 2 个）；`?cwd=` 选择 workspace，`?session=` 恢复任务
 - ZCode 4.2：CLI 找不到内置 provider 配置时会直接退出，适配器在这种情况下用 `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` 把 `<app>/Contents/Resources/config/provider/zcode-builtin.json` 交给它
+- 会话设置（需要更新后的 ZCode 插件）：`session/new` 的回答里带 `modes`（ZCode 自己的四个：build / guarded / plan / yolo，名字和说明照它的）、`models`（`providerId/modelId`，说明是服务商名）和 `configOptions` 里的 `thinking`。ACP `session/set_mode` / `session/set_model` / `session/set_config_option`（`thinking`）分别转成 ZCode 的 `session/setMode` / `session/setModel`（带上该模型有的思考档位）/ `session/setThoughtLevel`；只有名单上的值会到达主机，主机的拒绝原样回给客户端。计划不是停得住的模式：主机另外把它打开、只在事件里说，适配器显示「计划」直到主机关掉它。详见 `../plugins/zcode/README.md`
 
-注意：新会话沿用 ZCode 该 workspace 上一次使用的模型。当前 `agent_shell_mvp` workspace 默认是 `LongCat-2.5`，额度已用尽时会返回 `ZCode error: Usage limit reached`；在 ZCode 桌面端切到可用模型后，新会话即使用该模型。
+注意：新会话沿用 ZCode 该 workspace 上一次使用的模型。当前 `agent_shell_mvp` workspace 默认是 `LongCat-2.5`，额度已用尽时会返回 `ZCode error: Usage limit reached`；在这个任务的「模型与设置」里换一个模型即可（新版插件），或在 ZCode 桌面端切到可用模型后新开会话。在 Agent Shell 里换模型和思考档位不改 ZCode 自己的上一次使用值，换模式会（ZCode 把它按项目记在自己那里）。
 
 
 ## Claude Code / Codex / MiniMax Code（同一套插件桥）

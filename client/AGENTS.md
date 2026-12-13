@@ -58,12 +58,12 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 - **视图由控制器驱动**：`shell/` 只读控制器的状态，不自己存业务状态；只挂载看得见的任务的对话视图，各任务的阅读位置（`TranscriptPlace`）按任务保存
 - **工作区文件是只读的**：`WorkspaceFilesStore` 按文件夹缓存目录与文本，经插件的 `GET /files`、`GET /file` 取数；插件的每种拒绝在 `WorkspaceFilesProblem` 里各有一项和一句三语文案。插件端跳过 `.git` 与凭证类文件，客户端不要再做一套自己的过滤
 - **模型的设置**：`AgentSession.settings` 是 Agent 对设置的完整回答（`AcpSettings`），每次整份替换；`setSetting(id, value)` 是唯一的改法，失败抛 `AcpException`，由 `TaskController` 写成对话里的一条提示。固定的 id 是 `model` / `thinking` / `permission` / `mode`，其余用 Agent 自己的选项 id；`AcpSettingIds.wellKnown` 的顺序就是面板的顺序。端点不在会话里：它来自桥接的 `GET /models?agent=`，只经 `AgentModelClient` 取和缓存，回答里永远没有密钥
-- **面板只列 Agent 公布的**：StepCode 的思考强度和审批方式是客户端替它定义的；其余 Agent 给什么列什么（`models`、`modes`、`configOptions`），同一个设置 Agent 讲了两遍（Claude Code 的模式）只列一遍。没有设置的 Agent，输入框芯片、状态栏模型、命令和菜单项都不出现
+- **面板只列 Agent 公布的**：StepCode 的思考强度和审批方式是客户端替它定义的；其余 Agent 给什么列什么（`models`、`modes`、`configOptions`），同一个设置 Agent 讲了两遍（Claude Code 的模式）只列一遍。没有设置的 Agent，输入框芯片、状态栏模型、命令和菜单项都不出现。模型 id 里服务商是一串 UUID 时（ZCode 给自己加的服务商就是这样），模型行不显示它，改显示 Agent 给的说明；模型行右侧那一列最多占行宽的四成，`ListTile` 的 trailing 撑满整行会布局报错。`thinking` 的取值由 app 命名，ZCode 的 `enabled` / `disabled` / `max` 也在内
 - **快捷键**只定义在 `chrome/commands.dart`（`commandKey` 在 Apple 平台是 ⌘、其余是 Ctrl）；菜单栏（`menu_bar.dart`）和命令面板都从同一份命令列表生成，新增命令不要在别处再绑一次键
 
 ## Testing instructions
 
-- 全量：`flutter test`（当前基线 401/401 通过）；单个文件：`flutter test test/workbench_files_test.dart`
+- 全量：`flutter test`（当前基线 402/402 通过）；单个文件：`flutter test test/workbench_files_test.dart`
 - 工作台测试用 `test/support/workbench_harness.dart`：`prepareWorkbenchTest()` / `endWorkbenchTest()` 放进 `setUp` / `tearDown`；`WorkbenchPage.debugSessionFactory` 给每个任务一个 `FakeAgentSession`（`test/support/fake_agent_session.dart`），用它的 `emit` 推事件；`openWorkbench(tester, app: stepApp(), size: …)` 以给定的窗口大小打开
 - 给任务一个工作区用 `WorkbenchPage.debugSeed`（`endWorkbenchTest()` 不会重置它，测试自己要在 `tearDown` 里置回 null）；工作区文件用 `WorkspaceFilesClient.debugList` / `debugRead`；桥接的目录回答用 `AgentWorkspaceClient.debugFetch`
 - 替身的回答要和真实主机一个形状：StepCode 的 `test/support/fake_step_socket.dart` 回 `runtime.supported_models` 时回裸数组、对不带提示词的 `query.start` 回开头消息和结果（可用 `holdAnnouncement` 留给测试自己答）；改了协议上读什么，先用私有桥接对真实主机跑一遍，替身是自己写的话，写错的地方测试也测不出来
@@ -87,6 +87,8 @@ Agent Shell 客户端（Flutter）：把各个编码 Agent 的任务放进一个
 - mock ACP：`dart run tool/mock_acp_server.dart`，再用 `flutter run -d macos --dart-define=INITIAL_ACP=ws://127.0.0.1:8787/acp`
 - 插件是纯 Node ESM：StepCode / ZCode / MiniMax Code / Claude Code / Codex 由各自插件的 MCP connector 加载，dsh 由 cordis 插件在 dsh 进程内加载；改完要重新打包并装回各 Agent，再重启对应客户端
 - ZCode 4.2 的 CLI 没有 ACP 入口，zcode 插件仍走 `zcode app-server` 翻译；4.2 挪动了内置 provider 配置，适配器会在 CLI 自己找不到时用 `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` 注入（见 `../plugins/zcode/README.md`）
+- ZCode 的会话设置：app-server 每次回答会话都带 `settings`（模式、registry 里的模型、当前模型的思考档位），适配器把它翻成 ACP 的 `modes` / `models` / `configOptions`（思考档位用 `thinking` 这个 id），`session/set_mode` / `set_model` / `set_config_option` 转成它自己的 `session/setMode` / `setModel`（必须带该模型有的思考档位，否则被拒）/ `setThoughtLevel`，都带 `persistAsWorkspaceLastUsed: false`。计划不是一种模式而是模式旁的开关：主机保持原模式，只在 `session.updated` 事件（`payload.planEnabled`）里说，适配器自己记，恢复任务时从 `session/events` 的末尾读
+- 对真实 ZCode 探测会留下东西：`session/setMode` 让 ZCode 给那个工作区在 `~/.zcode/cli/db/db.sqlite` 的 `local_setting`（`scope=project`、`namespace=permission`、`key=mode`）记一行，收尾时按临时工作区的 `scope_id` 删掉；不发提示词的会话不会被持久化
 - 桥接只给目录里有的工作区起 Agent（`?cwd=` 不在目录里时直接断开，close 1013）；开发时用 `AGENT_SHELL_ALLOW_ANY_CWD=1` 放开。dsh 适配器找 `dsh` 时先看自己进程的 Node 目录旁边，用哪版 Node 起桥接就决定了它用哪个 `dsh`
 - 桥接 spawn 各 agent 时会把自己进程的 Node 目录前置到 `PATH`：agent CLI 多是 `#!/usr/bin/env node` 垫片，GUI 启动的宿主 PATH 里常是旧 Node，dsh 会在旧 Node 上静默退出
 
