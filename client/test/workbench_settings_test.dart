@@ -39,6 +39,7 @@ AcpSetting settingOf(
   String? value,
   bool pending = false,
   Map<String, String> names = const {},
+  Map<String, String> notes = const {},
 }) => AcpSetting(
   id: id,
   name: id,
@@ -46,7 +47,11 @@ AcpSetting settingOf(
   pending: pending,
   options: [
     for (final option in values)
-      AcpSettingOption(value: option, name: names[option] ?? option),
+      AcpSettingOption(
+        value: option,
+        name: names[option] ?? option,
+        description: notes[option],
+      ),
   ],
 );
 
@@ -227,6 +232,92 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(view, findsOneWidget);
+    });
+
+    testWidgets('modes and a thought level are shown as ZCode names them', (
+      tester,
+    ) async {
+      // ZCode names a model by the id of its provider, a mode by a sentence,
+      // and some models' thought only by whether they think.
+      const longCat = '22b69d1b-d04d-4531-8067-ab7070aaff24/LongCat-2.5';
+      const flash = 'e342f49e-5cc3-442d-9893-d2169b221d72/deepseek-flash';
+      final session = FakeAgentSession()
+        ..settings = AcpSettings([
+          settingOf(
+            AcpSettingIds.model,
+            [longCat, flash],
+            names: const {longCat: 'LongCat-2.5', flash: 'deepseek-flash'},
+            notes: const {longCat: 'longcat', flash: 'MiniMax'},
+          ),
+          settingOf(
+            AcpSettingIds.mode,
+            ['build', 'guarded', 'plan', 'yolo'],
+            names: const {
+              'build': 'Ask before changes',
+              'guarded': 'Autonomous mode',
+              'plan': 'Plan mode',
+              'yolo': 'Full access',
+            },
+          ),
+          settingOf(AcpSettingIds.thinking, [
+            'disabled',
+            'enabled',
+          ], value: 'enabled'),
+        ]);
+      await open(tester, session);
+
+      expect(
+        find.descendant(of: chip, matching: find.text('LongCat-2.5')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: thinkingChip,
+          matching: find.text(t('workbench.thinkOn')),
+        ),
+        findsOneWidget,
+      );
+      // Nothing to ask about is on offer, so nothing says so.
+      expect(approvalChip, findsNothing);
+
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      // A provider named by a key is not shown: the row says who serves it
+      // as the agent did.
+      expect(find.textContaining('22b69d1b'), findsNothing);
+      expect(
+        find.descendant(of: rowOf(longCat), matching: find.text('longcat')),
+        findsOneWidget,
+      );
+      // The mode is the app's to title, and ZCode's to name.
+      expect(
+        find.text(t('workbench.settingMode').toUpperCase()),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: choice(AcpSettingIds.mode, 'plan'),
+          matching: find.text('Plan mode'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(choice(AcpSettingIds.mode, 'plan'));
+      await settle(tester);
+      expect(session.settingCalls, [(id: AcpSettingIds.mode, value: 'plan')]);
+
+      final levels = settingOf(AcpSettingIds.thinking, [
+        'disabled',
+        'low',
+        'max',
+      ]);
+      expect(
+        choiceName(AppStrings.current, levels, 'max'),
+        t('workbench.thinkMax'),
+      );
+      expect(
+        choiceName(AppStrings.current, levels, 'disabled'),
+        t('workbench.thinkOff'),
+      );
     });
 
     testWidgets('running tools without asking is agreed to first', (

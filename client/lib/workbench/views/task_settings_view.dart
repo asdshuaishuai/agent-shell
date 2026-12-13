@@ -51,6 +51,11 @@ String choiceName(AppStrings s, AcpSetting setting, String value) {
     (AcpSettingIds.thinking, 'medium') => s.t('workbench.thinkMedium'),
     (AcpSettingIds.thinking, 'high') => s.t('workbench.thinkHigh'),
     (AcpSettingIds.thinking, 'xhigh') => s.t('workbench.thinkXhigh'),
+    // ZCode says of some models only whether they think, and calls its top
+    // level max.
+    (AcpSettingIds.thinking, 'max') => s.t('workbench.thinkMax'),
+    (AcpSettingIds.thinking, 'enabled') => s.t('workbench.thinkOn'),
+    (AcpSettingIds.thinking, 'disabled') => s.t('workbench.thinkOff'),
     (AcpSettingIds.permission, 'default') => s.t('workbench.askEach'),
     (AcpSettingIds.permission, 'acceptEdits') => s.t(
       'workbench.askAcceptEdits',
@@ -72,6 +77,10 @@ String? providerOf(String model) {
       ? model.substring(0, slash)
       : null;
 }
+
+/// A provider written as a key, the way ZCode names the ones added by hand:
+/// a row of hex digits and dashes that says nothing to whoever reads it.
+final keyedProvider = RegExp(r'^[0-9a-fA-F-]{32,36}$');
 
 /// How a model is named where there is little room: as the agent named it,
 /// or, named only by what it is, without the provider in front of it.
@@ -613,8 +622,17 @@ class _TaskSettingsViewState extends State<TaskSettingsView> {
     final theme = Theme.of(context);
     final current = setting.value == option.value;
     final served = _endpoints.ofModel(option.value);
-    // Who serves it, if that is not already in its name.
+    // Who serves it, if that is not already in its name. A provider written
+    // as a key rather than a name (ZCode names its own providers by id) is
+    // not one to show: what the agent said of the model goes in its place.
     final provider = served?.id ?? providerOf(option.value);
+    final opaque = provider != null && keyedProvider.hasMatch(provider);
+    final servedBy = switch (opaque) {
+      true when option.description?.trim().isNotEmpty == true =>
+        option.description!.trim(),
+      true => null,
+      false => provider,
+    };
     // And where, as the bridge said: never with anything that lets a
     // request in, which is why the bridge leaves that out.
     final endpoint = served?.baseUrl;
@@ -656,13 +674,22 @@ class _TaskSettingsViewState extends State<TaskSettingsView> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-      trailing: provider == null || namedThere
+      trailing: servedBy == null || namedThere
           ? null
-          : Text(
-              provider,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: muted,
-                fontStyle: FontStyle.italic,
+          // No more than its share of the row, whatever the name is called:
+          // a ListTile whose trailing fills the row lays nothing out.
+          : LayoutBuilder(
+              builder: (context, room) => ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: room.maxWidth * 0.4),
+                child: Text(
+                  servedBy,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: muted,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
               ),
             ),
       onTap: current || setting.changing
