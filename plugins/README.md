@@ -131,7 +131,7 @@ node scripts/sync_marketplace.mjs  # → marketplace/plugins/agent-shell-{zcode,
 node --test plugins/test
 ```
 
-不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，一条从 HTTP / WebSocket 入口一路到子进程的端到端用例，以及客户端中途离开后不占 Agent 会话名额的用例（共 100 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。模型端点接口有用例守住：服务商的三种凭证写法都不出现在回答里，带 token 才能问，不能当 WebSocket 升级。
+不依赖本机装了哪些 Agent CLI：用临时 HOME、假的 ACP 脚本和随机端口覆盖 WebSocket 解析、连接池、目录约束、请求闸关、脱敏、stdio 分帧，一条从 HTTP / WebSocket 入口一路到子进程的端到端用例，以及客户端中途离开后不占 Agent 会话名额的用例（共 111 个）。StepCode 适配器另有一组预检用例：读取 `~/.stepcode/config.toml` 的 `[mcp_servers.*]`，点名启动不了的服务器、大小写重复的条目和没有超时的远程 / npx 条目，并作为 `user_notification` 送到刚连上的客户端。工作区文件接口有用例守住：只回答目录里的工作区、符号链接出不去、凭证类文件不显示、超限与二进制的回答。模型端点接口有用例守住：服务商的三种凭证写法都不出现在回答里，带 token 才能问，不能当 WebSocket 升级。ZCode 适配器对一个假的 app-server 有一组用例：新会话公布模式、模型和思考档位；不在名单上的模式、模型和档位到不了主机；换模型时带上该模型有的档位；计划在主机关掉它之前一直是显示的模式。
 
 ## 已验证（本机实测）
 
@@ -141,6 +141,7 @@ node --test plugins/test
 - StepCode 启动耗时（本仓库适配器 + 私有端口 + 测试模型）：改动前 `initialize` 30.5 秒；停用 4 个启动不了的 MCP 条目、给 13 个条目设 `startup_timeout_sec = 10` 后 2.4–3.3 秒；再给 9 个 npx 条目限制 npm 等 registry 的时间后，把 registry 人为拖慢到 8 秒也只是 5.7 秒，9 个服务器全部从本地缓存启动
 - mcode：CLI `mcode exec` 返回 `MCODE_CLI_OK`，适配器 `MCODE_OK`，统一 hub `/mcode` 返回 `MCODE_HUB_OK`。Claude Code `CLAUDE_OK`；Codex ACP 全链路通，当前自定义网关返回 402 余额不足（适配层正常）
 - ZCode 多工作区：`/workspaces?agent=zcode` 返回全部 workspace；`?cwd=&session=` 恢复任务并回放历史（4 条 user / 11 thought / 7 assistant / 11 tool）
+- ZCode 会话设置（真实 app-server）：`session/create` 的 `settings` 里有 26 个模型、模式和思考档位；`session/setMode` 的 `plan` 让主机把计划打开而保持原模式，只在 `session.updated` 事件里带 `planEnabled: true`，订阅的客户端（`deliveryKind: desktop-continuous`）能收到；`session/setModel` 不带该模型有的思考档位时被拒（`Reasoning level is required`），不存在的模型是 `Provider Registry 中不存在 Model`；不认识的档位是 `Unsupported reasoning effort`
 - 打包产物脱离仓库可运行：`dist/zcode` 自己起 hub、`dist/dsh` 注册进去，`/health` 两个 agent 齐全，目录正常返回
 - 版本：ZCode 4.2.0（CLI 0.18.4）、MiniMax Code 0.8.5、dsh 0.2.2-rc.1、StepCode（`~/.stepcode/bin/step`）
 - ZCode 4.2 的 CLI 没有 ACP 入口，所以 zcode 仍走 app-server 翻译；4.2 挪动了内置 provider 配置的位置，适配器会替它找到（见 `zcode/README.md`）

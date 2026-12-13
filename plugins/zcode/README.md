@@ -29,6 +29,29 @@ legacy/                      重构前的原文件
 - `?session=` → 客户端的 `session/new` 变成 `session/resume`，并把请求的 sessionId 回给客户端
 - 交互去重：ZCode 每秒重发未答复的 interaction，桥接只把第一条转成 ACP 权限卡
 
+## 模型、模式与思考档位
+
+app-server 每次回答会话（`session/create`、`session/resume`）和每次改动时，都带上这个会话的 `settings`：用户 registry 里的模型、当前模式、当前模型的思考档位。适配器把它翻成 ACP 的说法，`session/new` 的回答里因此有：
+
+- `modes`：ZCode 自己的选择器给出的四个，名字和说明照它的——`build`（Ask before changes）、`guarded`（Autonomous mode）、`plan`（Plan mode）、`yolo`（Full access）
+- `models`：`providerId/modelId`，名字是模型名，说明是服务商名
+- `configOptions` 里的 `thinking`：当前模型的思考档位；模型没有档位时这一项不出现
+
+三类切换各自转成 ZCode 自己的请求，只有名单上的值会到达主机：
+
+| ACP 请求 | ZCode 请求 |
+| --- | --- |
+| `session/set_mode` | `session/setMode` |
+| `session/set_model` | `session/setModel`，带上该模型有的思考档位（在用的那个，没有就取它的默认） |
+| `session/set_config_option`（`thinking`） | `session/setThoughtLevel` |
+
+主机拒绝时，拒绝的原话回给客户端；主机接受时，除回答请求外再推一次 `current_mode_update` / `current_model_update` / `config_option_update`。在 ZCode 自己的窗口里改了同一个会话，也会这样推过来。
+
+两处和 ZCode 窗口里的行为不同，是有意的：
+
+- **计划不是一种停得住的模式**。主机记住原来的模式，另外把计划打开，并且只在事件里说。所以适配器把「计划」显示为当前模式，直到主机把它关掉（计划获批、退出计划），再显示回原来的那个。
+- **模式和思考档位不改 ZCode 自己的默认值**。`session/setModel` 和 `session/setThoughtLevel` 都带 `persistAsWorkspaceLastUsed: false`：选过的模型和档位由 Agent Shell 按任务记住，ZCode 在这个工作区新开会话时仍用它自己的上一个。模式做不到这一点——ZCode 把它按项目记在自己那里，和在它窗口里改是一样的。
+
 ## ZCode 4.2 适配
 
 4.2 把内置 provider 配置挪到了 `<app>/Contents/Resources/config/provider/zcode-builtin.json`，而 CLI 只会找 `<入口目录>/provider/zcode-builtin.json` 和「入口上溯 5 级」的 `config/provider/zcode-builtin.json`，于是 `zcode app-server` 一启动就退出（`无法定位 CLI ZCode Built-in Provider Config`）。

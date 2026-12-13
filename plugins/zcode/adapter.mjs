@@ -48,6 +48,95 @@ function toolStatus(kind) {
 }
 
 // ---------------------------------------------------------------------------
+// What a ZCode session can be set to
+//
+// The app-server answers session/create, session/resume and every change with
+// the session's `settings`: the models of the user's registry, the mode in
+// effect, and the thought levels of the model in use. Three requests change
+// them (session/setMode, session/setModel, session/setThoughtLevel); each
+// answers with those settings and tells every subscriber through
+// `state.updated`.
+
+/** The modes ZCode's own picker offers, in its order and in its words. */
+const ZCODE_MODES = [
+  {
+    id: "build",
+    name: "Ask before changes",
+    description: "Ask before each file changes.",
+  },
+  {
+    id: "guarded",
+    name: "Autonomous mode",
+    description: "Ask when there\u2019s risk",
+  },
+  {
+    id: "plan",
+    name: "Plan mode",
+    description: "Inspect the code and present a plan before editing.",
+  },
+  {
+    id: "yolo",
+    name: "Full access",
+    description: "Edit and run commands with fewer confirmations.",
+  },
+];
+
+const MODE_CHANGED = "mode_changed";
+const MODEL_CHANGED = "model_changed";
+const THOUGHT_CHANGED = "thought_level_changed";
+const CHANGES = new Set([MODE_CHANGED, MODEL_CHANGED, THOUGHT_CHANGED]);
+
+/**
+ * Plan is not a mode a session stays in: the host keeps the mode it had and
+ * turns plan on beside it, and says so in its events alone. So the mode shown
+ * is plan while plan is on, and the one beneath it once it is off.
+ */
+function shownMode(execution) {
+  return execution.planEnabled ? "plan" : execution.mode;
+}
+
+/** `providerId/modelId`: the id a model is asked by. */
+function modelRef(option) {
+  const ref = option?.ref ?? {};
+  return ref.providerId && ref.modelId ? `${ref.providerId}/${ref.modelId}` : null;
+}
+
+/** A model the way ACP lists it. */
+function acpModel(option) {
+  const modelId = modelRef(option);
+  if (!modelId) return null;
+  return {
+    modelId,
+    name: option.label || option.ref.modelId,
+    ...(option.providerLabel ? { description: option.providerLabel } : {}),
+  };
+}
+
+/**
+ * The thought level a model is chosen with. The host refuses a model that has
+ * levels and is asked without one: the level in use goes when the model has
+ * it, else the model's own default, else its first.
+ */
+function thoughtFor(host, current) {
+  const levels = (host?.reasoning?.levels ?? [])
+    .map((level) => level?.value)
+    .filter((level) => typeof level === "string");
+  const own = host?.reasoning?.defaultLevel;
+  if (levels.includes(current)) return current;
+  if (levels.includes(own)) return own;
+  return levels[0] ?? null;
+}
+
+/** The strings the host names a model by, or null for anything else. */
+function selectionOf(value) {
+  if (!value || typeof value !== "object") return null;
+  const { providerId, modelId } = value;
+  return typeof providerId === "string" && typeof modelId === "string"
+    ? { providerId, modelId }
+    : null;
+}
+
+// ---------------------------------------------------------------------------
 // ZCode CLI resolution
 
 function nodeVersionAt(path) {
@@ -410,6 +499,14 @@ class AcpConnection {
     this.lastSeq = 0;
     this.activePrompt = null;
     this.previewRecorded = false;
+    // What the host said the session can be set to; `hasSettings` stays
+    // false for a host that says nothing, and nothing is offered then.
+    this.hasSettings = false;
+    this.hostModels = new Map();
+    this.currentModel = null;
+    this.thought = null;
+    this.execution = { mode: "build", planEnabled: false };
+    this.saidMode = null;
     this.tools = new Map();
     this.pendingRequests = new Map();
     this.interactions = new Map();
@@ -461,14 +558,15 @@ class AcpConnection {
       return;
     }
     if (method === "session/set_mode") {
-      const mode = message.params?.modeId ?? message.params?.mode;
-      if (this.zcodeSessionId && mode) {
-        await this.backend.request("session/setMode", {
-          sessionId: this.zcodeSessionId,
-          mode,
-        });
-      }
-      if (id !== undefined) this.#result(id, {});
+      await this.#setMode(id, message.params ?? {});
+      return;
+    }
+    if (method === "session/set_model") {
+      await this.#setModel(id, message.params ?? {});
+      return;
+    }
+    if (method === "session/set_config_option") {
+      await this.#setThought(id, message.params ?? {});
       return;
     }
     if (method === "session/load" || method === "session/resume") {
@@ -500,8 +598,9 @@ class AcpConnection {
       this.#error(id, -32000, "zcode did not return a session");
       return;
     }
-    this.#adopt(session.sessionId);
-    this.#result(id, { sessionId: this.acpSessionId });
+    this.#adopt(session.sessionId, result.result);
+    const answer = this.#settingsAnswer();
+    this.#result(id, { sessionId: this.acpSessionId, ...answer });
     this.#emitUsage(result.result?.projection);
   }
 
@@ -526,11 +625,40 @@ class AcpConnection {
       this.#error(id, -32000, result.error.message ?? "session/resume failed");
       return;
     }
-    this.#adopt(requested);
-    this.#result(id, { sessionId: requested });
+    this.#adopt(requested, result.result);
+    // Plan is not among the settings: the host tells of it in the events.
+    const events = await this.backend.request(
+      "session/events",
+      { sessionId: requested, limit: 40 },
+      30000,
+    );
+    if (this.closed) return;
+    this.#hearModes(events.result?.events);
+    const answer = this.#settingsAnswer();
+    this.#result(id, { sessionId: requested, ...answer });
     // The ACP client subscribes to events right after session/new returns;
     // replay after a tick so the history lands on a settled chat view.
     setTimeout(() => void this.#replayHistory(), 250).unref?.();
+  }
+
+  /**
+   * Takes the mode and the plan from the last of the [events] that says:
+   * plan is told in these alone, and only to a subscriber.
+   */
+  #hearModes(events) {
+    const said = Array.isArray(events) ? events : [];
+    for (let index = said.length - 1; index >= 0; index -= 1) {
+      const payload = said[index]?.payload;
+      if (said[index]?.type !== "session.updated" || typeof payload?.planEnabled !== "boolean") {
+        continue;
+      }
+      this.execution = {
+        mode: typeof payload.mode === "string" ? payload.mode : this.execution.mode,
+        planEnabled: payload.planEnabled,
+      };
+      return true;
+    }
+    return false;
   }
 
   async #replayHistory() {
@@ -587,11 +715,241 @@ class AcpConnection {
     }
   }
 
-  #adopt(sessionId) {
+  /** A session of this connection, with whatever the host said it can be. */
+  #adopt(sessionId, snapshot) {
     this.zcodeSessionId = sessionId;
     this.acpSessionId = sessionId;
     this.backend.registerSession(sessionId, this);
+    this.hasSettings = false;
+    this.hostModels = new Map();
+    this.currentModel = null;
+    this.thought = null;
+    this.execution = { mode: this.config.mode, planEnabled: false };
+    this.saidMode = null;
+    this.#adoptSettings(snapshot?.settings);
     this.onSession({ id: sessionId, updatedAt: new Date().toISOString() });
+  }
+
+  /** Takes the settings the host sent with a session or with a change. */
+  #adoptSettings(settings) {
+    if (!settings?.model || typeof settings.model !== "object") return;
+    this.hasSettings = true;
+    // After a change the host names the model in effect alone; the list of
+    // every model is the one the session began with.
+    for (const option of Array.isArray(settings.model.available) ? settings.model.available : []) {
+      const modelId = modelRef(option);
+      if (modelId) this.hostModels.set(modelId, option);
+    }
+    const current = settings.model.current;
+    const options = current?.options;
+    const selection = selectionOf(current);
+    this.currentModel = selection
+      ? { ...selection, ...(options && typeof options === "object" ? { options } : {}) }
+      : null;
+    this.thought =
+      settings.thoughtLevel && typeof settings.thoughtLevel === "object"
+        ? { ...settings.thoughtLevel }
+        : null;
+    if (typeof settings.mode?.current === "string") {
+      this.execution.mode = settings.mode.current;
+    }
+  }
+
+  /** The id of the model in effect, whether or not the host still lists it. */
+  #currentModelId() {
+    return modelRef({ ref: this.currentModel });
+  }
+
+  /** The thought level in effect, when the host told of one. */
+  #currentThought() {
+    const thought = this.thought;
+    return typeof thought?.current === "string" ? thought.current : undefined;
+  }
+
+  /** The modes on offer, and which of them the session is in. */
+  #modes() {
+    const currentModeId = shownMode(this.execution);
+    // A mode the picker does not offer (an older default, a host's own) is
+    // still the one in effect, and is listed so that it can be left.
+    const availableModes = ZCODE_MODES.some((mode) => mode.id === currentModeId)
+      ? ZCODE_MODES
+      : [...ZCODE_MODES, { id: currentModeId, name: currentModeId }];
+    return { currentModeId, availableModes };
+  }
+
+  /**
+   * The thought level as an option, under the id the client knows as its
+   * thinking setting; null for a model that has none.
+   */
+  #thoughtOption() {
+    const thought = this.thought;
+    const options = (Array.isArray(thought?.available) ? thought.available : [])
+      .map((level) => ({ value: level?.value, name: level?.label || level?.value }))
+      .filter((level) => typeof level.value === "string");
+    if (!thought?.enabled || options.length === 0) return null;
+    const current = options.some((option) => option.value === thought.current)
+      ? thought.current
+      : options[0].value;
+    return {
+      id: "thinking",
+      name: "Thought Level",
+      category: "thought_level",
+      type: "select",
+      currentValue: current,
+      options,
+    };
+  }
+
+  /** The settings in the terms ACP asks; nothing for a host that says nothing. */
+  #settingsAnswer() {
+    const answer = {};
+    if (this.hasSettings) {
+      answer.modes = this.#modes();
+      const currentModelId = this.#currentModelId();
+      const availableModels = [...this.hostModels.values()]
+        .map(acpModel)
+        .filter(Boolean);
+      if (currentModelId || availableModels.length > 0) {
+        answer.models = { currentModelId, availableModels };
+      }
+      const thought = this.#thoughtOption();
+      if (thought) answer.configOptions = [thought];
+    }
+    this.saidMode = answer.modes?.currentModeId ?? null;
+    return answer;
+  }
+
+  /** Tells the mode in effect when it is not the one told last. */
+  #sayMode() {
+    const currentModeId = shownMode(this.execution);
+    if (currentModeId === this.saidMode) return;
+    this.saidMode = currentModeId;
+    this.#update({ sessionUpdate: "current_mode_update", currentModeId });
+  }
+
+  /** Says what changed, once the host's settings are taken. */
+  #sayChange(reason) {
+    if (reason === MODE_CHANGED) this.#sayMode();
+    if (reason === MODEL_CHANGED) {
+      const currentModelId = this.#currentModelId();
+      if (currentModelId) {
+        this.#update({ sessionUpdate: "current_model_update", currentModelId });
+      }
+    }
+    // The whole list, even empty: a model without levels has none to choose.
+    if (reason === MODEL_CHANGED || reason === THOUGHT_CHANGED) {
+      const thought = this.#thoughtOption();
+      this.#update({
+        sessionUpdate: "config_option_update",
+        configOptions: thought ? [thought] : [],
+      });
+    }
+  }
+
+  /** The host told that the session's settings changed, here or elsewhere. */
+  #onStateUpdated(params) {
+    if (!CHANGES.has(params.reason) || !params.patch?.model) return;
+    this.#adoptSettings(params.patch);
+    this.#sayChange(params.reason);
+  }
+
+  /** The host refused; its own words are the reason the client shows. */
+  #refused(id, fallback, answer) {
+    this.#error(id, -32000, answer?.error?.message ?? fallback);
+  }
+
+  /** A request for something that is not on offer; nothing reaches the host. */
+  #notOffered(id, message) {
+    this.#error(id, -32602, message);
+  }
+
+  async #setMode(id, params) {
+    const sessionId = this.zcodeSessionId;
+    const modeId = params.modeId ?? params.mode;
+    if (!sessionId) {
+      this.#error(id, -32000, "no active session");
+      return;
+    }
+    if (!this.#modes().availableModes.some((mode) => mode.id === modeId)) {
+      this.#notOffered(id, "mode is not offered");
+      return;
+    }
+    const answer = await this.backend.request("session/setMode", { sessionId, mode: modeId });
+    if (answer.error) {
+      this.#refused(id, "session/setMode failed", answer);
+      return;
+    }
+    if (this.closed) return;
+    this.#adoptSettings(answer.result?.settings);
+    // The host keeps the mode beneath plan and turns plan on beside it.
+    this.execution = { ...this.execution, planEnabled: modeId === "plan" };
+    this.#sayMode();
+    this.#result(id, {});
+  }
+
+  async #setModel(id, params) {
+    const sessionId = this.zcodeSessionId;
+    const modelId = params.modelId;
+    if (!sessionId) {
+      this.#error(id, -32000, "no active session");
+      return;
+    }
+    const host = typeof modelId === "string" ? this.hostModels.get(modelId) : null;
+    if (!host) {
+      this.#notOffered(id, "model is not offered");
+      return;
+    }
+    const reasoningLevel = thoughtFor(host, this.#currentThought());
+    const answer = await this.backend.request("session/setModel", {
+      sessionId,
+      model: {
+        providerId: host.ref.providerId,
+        modelId: host.ref.modelId,
+        ...(reasoningLevel ? { options: { reasoningLevel } } : {}),
+      },
+      // Agent Shell keeps the choice for its own tasks; the workspace's own
+      // last-used model, the one ZCode opens with, is left as it was.
+      persistAsWorkspaceLastUsed: false,
+    });
+    if (answer.error) {
+      this.#refused(id, "session/setModel failed", answer);
+      return;
+    }
+    if (this.closed) return;
+    this.#adoptSettings(answer.result?.settings);
+    this.#sayChange(MODEL_CHANGED);
+    this.#result(id, {});
+  }
+
+  async #setThought(id, params) {
+    const sessionId = this.zcodeSessionId;
+    const offered = this.#thoughtOption();
+    const value = params.value;
+    if (!sessionId) {
+      this.#error(id, -32000, "no active session");
+      return;
+    }
+    if (params.configId !== offered?.id) {
+      this.#notOffered(id, "option is not offered");
+      return;
+    }
+    if (typeof value !== "string" || !offered.options.some((option) => option.value === value)) {
+      this.#notOffered(id, "value is not offered");
+      return;
+    }
+    const answer = await this.backend.request("session/setThoughtLevel", {
+      sessionId,
+      thoughtLevel: value,
+      persistAsWorkspaceLastUsed: false,
+    });
+    if (answer.error) {
+      this.#refused(id, "session/setThoughtLevel failed", answer);
+      return;
+    }
+    if (this.closed) return;
+    this.#adoptSettings(answer.result?.settings);
+    this.#sayChange(THOUGHT_CHANGED);
+    this.#result(id, { configOptions: this.#thoughtOption() ? [this.#thoughtOption()] : [] });
   }
 
   async #prompt(id, params) {
@@ -632,6 +990,8 @@ class AcpConnection {
         return;
       }
       this.subscribed = true;
+      // What changed meanwhile was not told live: the subscription replays it.
+      if (this.#hearModes(sub.result?.events)) this.#sayMode();
     }
     this.activePrompt = { id };
     const sent = await this.backend.request(
@@ -659,7 +1019,8 @@ class AcpConnection {
     const type = params.type;
     const payload = params.payload ?? {};
     this.backend.touch();
-    if (typeof params.seq === "number") this.lastSeq = params.seq;
+    // A state notice carries no place in the stream.
+    if (type !== "state.updated" && typeof params.seq === "number") this.lastSeq = params.seq;
 
     switch (type) {
       case "model.streaming":
@@ -695,12 +1056,23 @@ class AcpConnection {
         this.#failPrompt(payload);
         return;
       case "session.updated":
+        // Plan is told here and nowhere else: the host keeps the mode it had.
+        if (typeof payload.planEnabled === "boolean") {
+          this.execution = {
+            mode: typeof payload.mode === "string" ? payload.mode : this.execution.mode,
+            planEnabled: payload.planEnabled,
+          };
+          this.#sayMode();
+        }
         if (
           typeof payload.contextUsed === "number" ||
           typeof payload.contextWindow === "number"
         ) {
           this.#emitUsage(payload);
         }
+        return;
+      case "state.updated":
+        this.#onStateUpdated(params);
         return;
       default:
         return;
@@ -960,6 +1332,13 @@ class AcpConnection {
  * workspace path, which is exactly what the Agent Shell picker needs. The
  * bridge's own registry only adds the first-prompt preview that
  * `session/list` does not carry.
+ *
+ * A session is answered with what it can be set to — its modes, the models
+ * of the user's registry and the thought level of the model in use — read
+ * from the settings the host sends with it. The three ACP requests for
+ * those become the host's own (session/setMode, session/setModel,
+ * session/setThoughtLevel), and what the host tells of a change, made here
+ * or in ZCode itself, is passed on.
  */
 export function createZcodeAdapter({ log, stateDir }) {
   const config = {
