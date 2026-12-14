@@ -5,17 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent Shell — 一个入口，连接所有 Agent</title>
   <meta name="description" content="Agent Shell：把编码 Agent 的任务放进同一个工作台。Flutter 客户端 + 原生 Agent 插件桥，支持 ZCode、StepCode、MiniMax Code、DeepSeek Harness、Claude Code、Codex，macOS 与 iOS 同一套。">
+  <meta name="theme-color" content="#0b1020">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Agent Shell — 一个入口，连接所有 Agent">
+  <meta property="og:description" content="把编码 Agent 的任务放进同一个工作台：对话、工具、改动、文件、计划、子代理与模型设置，桌面像 IDE，手机一拉就出。">
+  <meta property="og:url" content="https://asdshuaishuai.github.io/agent-shell/">
+  <meta property="og:image" content="https://asdshuaishuai.github.io/agent-shell/screenshots/desk-settings-light.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="nav">
     <a class="brand" href="./">
-      <span class="brand-mark">AS</span>
+      <img class="brand-icon" src="favicon.svg" alt="" width="30" height="30">
       <span>Agent Shell</span>
     </a>
     <nav>
       <a href="#features">功能</a>
+      <a href="#updates">更新</a>
       <a href="#screens">截图</a>
       <a href="#start">开始</a>
       <a href="#license">许可证</a>
@@ -26,6 +34,7 @@
   <main>
     <section class="hero">
       <div class="hero-copy">
+        <img class="hero-icon" src="favicon.svg" alt="Agent Shell 图标" width="56" height="56">
         <p class="eyebrow">FLUTTER CLIENT · NATIVE PLUGINS · AGENT WORKBENCH</p>
         <h1>一个入口。<br><span>所有 Agent。</span></h1>
         <p class="lead">
@@ -34,8 +43,8 @@
           在手机上收进一拉就出的面板。
         </p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/asdshuaishuai/agent-shell">查看源码</a>
-          <a class="button" href="https://github.com/asdshuaishuai/agent-shell/releases/latest">下载 Release</a>
+          <a class="button primary" href="https://github.com/asdshuaishuai/agent-shell/releases/latest">下载 macOS 版</a>
+          <a class="button" href="https://github.com/asdshuaishuai/agent-shell">查看源码</a>
           <a class="button ghost" href="https://github.com/asdshuaishuai/agent-shell/blob/main/NOTICE.md">项目声明</a>
         </div>
         <div class="agents" aria-label="支持的 Agent">
@@ -69,7 +78,7 @@
         </article>
         <article class="card">
           <h3>模型与设置，随时可改</h3>
-          <p>每个任务用的是哪个模型、请求发往哪个端点、按什么思考强度和审批方式跑，输入框下方和状态栏里随时看得见。运行中也能换：空闲时改的随下一轮生效，进行中改的从 Agent 的下一次请求起生效；选过的按 Agent 记住。面板里列什么由 Agent 自己公布。</p>
+          <p>每个任务用的是哪个模型、请求发往哪个端点、按什么思考强度和审批方式跑，输入框下方和状态栏里随时看得见。运行中也能换：空闲时改的随下一轮生效，进行中改的从 Agent 的下一次请求起生效；选过的按 Agent 记住。ZCode 还多一个模式：改文件前询问、自主、计划、完全访问。面板里列什么由 Agent 自己公布。</p>
         </article>
         <article class="card">
           <h3>计划与子代理</h3>
@@ -88,6 +97,28 @@
           <p>bridge token、Origin/Host 校验、可选 TLS、ACP 方法白名单、mcpServers 剥离、帧/队列上限与日志脱敏。文件接口只读、不出工作区、跳过密钥类文件；模型端点接口只回地址，从不回密钥。</p>
         </article>
       </div>
+    </section>
+
+    <section id="updates" class="section">
+      <div class="section-head">
+        <p class="eyebrow">WHAT'S NEW</p>
+        <h2>最近做了什么</h2>
+        <p>2026 年 12 月</p>
+      </div>
+      <ul class="updates">
+        <li>
+          <strong>ZCode 也能改设置了</strong>
+          ZCode 的模式（改文件前询问 / 自主 / 计划 / 完全访问，名字和说明照它自己的）、模型和思考档位，现在和别的 Agent 一样出现在面板里。计划不是一种停得住的模式：退出计划会回到原来的模式。
+        </li>
+        <li>
+          <strong>换模型是真的换了</strong>
+          在真实主机上切到 step-3.7-flash 跑了一轮，回复由它给出；一轮进行到一半切过去，从 Agent 的下一次请求起生效，正在生成的那一次仍由原模型完成。
+        </li>
+        <li>
+          <strong>新的 App 图标</strong>
+          深色壳体里的终端提示符，跟随 macOS 的图标网格和 iOS 的圆角；macOS、iOS 与这个网站一起换上了。
+        </li>
+      </ul>
     </section>
 
     <section id="screens" class="section">
@@ -221,9 +252,9 @@
 cd agent-shell/client
 flutter pub get
 flutter run -d macos</code></pre>
-        <p class="muted">iOS：用 Xcode 打开 <code>client/ios/Runner.xcworkspace</code>。插件安装见 <a href="https://github.com/asdshuaishuai/agent-shell/blob/main/plugins/README.md">plugins/README.md</a>。</p>
+        <p class="muted">macOS：从 <a href="https://github.com/asdshuaishuai/agent-shell/releases/latest">Release</a> 下载后拖进「应用程序」。本机构建是 ad-hoc 签名，首次打开需要右键「打开」。iOS：用 Xcode 打开 <code>client/ios/Runner.xcworkspace</code>。插件安装见 <a href="https://github.com/asdshuaishuai/agent-shell/blob/main/plugins/README.md">plugins/README.md</a>。</p>
         <p class="muted">
-          快捷键：⌘K 命令面板、⌘T 新任务、⌘W 关闭、⌘B 侧栏、⌘J 底部面板、⇧⌘E 工作区文件、⌥⌘ \ 并排（Windows / Linux 上是 Ctrl）。
+          系统要求：macOS 12 起、iOS 16.1 起。快捷键：⌘K 命令面板、⌘T 新任务、⌘W 关闭、⌘B 侧栏、⌘J 底部面板、⇧⌘E 工作区文件、⌥⌘ \ 并排（Windows / Linux 上是 Ctrl）。
         </p>
       </div>
       <div class="arch">

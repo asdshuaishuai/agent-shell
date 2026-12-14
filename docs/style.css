@@ -15,6 +15,9 @@
 
 * { box-sizing: border-box; }
 
+/* A wide screenshot in a grid must not widen the page on a phone. */
+img { max-width: 100%; height: auto; }
+
 html { scroll-behavior: smooth; }
 
 body {
@@ -61,16 +64,12 @@ code, pre {
   letter-spacing: 0.2px;
 }
 
-.brand-mark {
-  display: grid;
-  place-items: center;
+.brand-icon {
+  display: block;
   width: 30px;
   height: 30px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--violet), var(--cyan));
-  color: #061018;
-  font-size: 12px;
-  font-weight: 900;
+  border-radius: 9px;
+  box-shadow: 0 4px 12px rgba(4, 8, 16, 0.45);
 }
 
 .nav nav {
@@ -95,10 +94,19 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
 
 .hero {
   display: grid;
-  grid-template-columns: 1.02fr 1.15fr;
+  grid-template-columns: 1.05fr 1fr;
   gap: 48px;
   align-items: center;
   padding: 84px 0 72px;
+}
+
+.hero-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  margin-bottom: 22px;
+  box-shadow: 0 16px 40px rgba(4, 8, 16, 0.5);
 }
 
 .eyebrow {
@@ -170,6 +178,7 @@ h1 span {
 }
 
 .hero-shot {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: 8px;
@@ -214,6 +223,32 @@ h2 {
 
 .card h3 { margin: 0 0 8px; font-size: 16px; }
 .card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+
+.updates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.updates li {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(139, 92, 246, 0.12), rgba(34, 211, 238, 0.05));
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.updates strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 15px;
+}
 
 .gallery {
   display: grid;
@@ -372,6 +407,7 @@ footer span:last-child { display: flex; gap: 16px; }
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 30px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .updates { grid-template-columns: 1fr; }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gallery.phones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .split { grid-template-columns: 1fr; }
@@ -381,7 +417,7 @@ footer span:last-child { display: flex; gap: 16px; }
   .nav { padding: 14px 18px; }
   .nav nav a:not(.nav-cta) { display: none; }
   main { padding: 0 18px; }
-  .grid, .gallery { grid-template-columns: 1fr; }
+  .grid, .updates, .gallery { grid-template-columns: 1fr; }
   .gallery.phones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .section { padding: 56px 0; }
   h1 { letter-spacing: -1.4px; }
