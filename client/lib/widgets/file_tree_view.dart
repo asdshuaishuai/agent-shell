@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/design_tokens.dart';
+
 class FileTreeView extends StatelessWidget {
   const FileTreeView({super.key, this.root, required this.paths});
 
@@ -101,7 +103,7 @@ class FileTreeView extends StatelessWidget {
         color: theme.colorScheme.surfaceContainerHighest.withValues(
           alpha: 0.65,
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.tile),
         border: Border.all(
           color: theme.colorScheme.outline.withValues(alpha: 0.5),
         ),

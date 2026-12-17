@@ -371,11 +371,16 @@ class TaskController extends ChangeNotifier {
         _loadingHistory = true;
         notifyListeners();
         try {
-          await session.loadHistory();
+          await session.loadHistory(onEvent: _onEvent);
         } finally {
           _loadingHistory = false;
           if (!_closed && epoch == _connectEpoch) notifyListeners();
         }
+        // History text uses the same delta buffer as live text. Flush it
+        // before the caller can send a new turn, otherwise the new user
+        // message can overtake the replayed agent reply.
+        _flushPendingText();
+        _streaming = false;
         if (_closed || epoch != _connectEpoch) return;
       }
     } on Object catch (error) {

@@ -283,7 +283,13 @@ export function createDshAdapter({ log }) {
         resumeSessionId,
         resumeMethod: "session/resume",
         label: "dsh",
-        onHostGone: () => live.delete(host),
+        onHostGone: (reason) => {
+          live.delete(host);
+          cache = null;
+        },
+        onSession: () => {
+          cache = null;
+        },
       });
     },
 

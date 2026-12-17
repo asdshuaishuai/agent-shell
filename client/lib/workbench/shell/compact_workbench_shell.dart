@@ -10,6 +10,7 @@ import '../agent_avatar.dart';
 import '../../ui/app_background.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import '../../ui/haptics.dart';
 import '../chrome/sidebar.dart';
 import '../chrome/all_agents_sidebar.dart';
@@ -483,12 +484,12 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                     Tooltip(
                       message: other.name,
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(AppRadii.icon),
                         onTap: () => _workbench.showInSidebar(other),
                         child: Container(
                           padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(AppRadii.icon),
                             border: Border.all(
                               color: other.id == agent.id
                                   ? AppColors.cyan
@@ -658,7 +659,7 @@ class _TaskBar extends StatelessWidget {
             ),
             Expanded(
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadii.tile),
                 onTap: onSwitch,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

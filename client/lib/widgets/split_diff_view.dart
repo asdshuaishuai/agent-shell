@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../ui/app_theme.dart';
+import '../ui/design_tokens.dart';
 
 /// Before/after panes for a changed file.
 ///
@@ -30,7 +31,7 @@ class SplitDiffView extends StatelessWidget {
         color: theme.colorScheme.surfaceContainerHighest.withValues(
           alpha: theme.brightness == Brightness.dark ? 0.22 : 0.28,
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.tile),
         border: Border.all(
           color: theme.colorScheme.outline.withValues(alpha: 0.35),
         ),

@@ -609,6 +609,40 @@ void main() {
     expect(task.items.single.text, FakeStepSocket.missingServer);
   });
 
+  test('resumed Step history is flushed before a new turn can start', () async {
+    final socket = FakeStepSocket()..answerInitialize(notices: const []);
+    final answer = socket.onSend;
+    socket.onSend = (frame) {
+      answer?.call(frame);
+      if (frame['method'] == 'session.messages') {
+        socket.respond(frame['id'] as String, {
+          'messages': [
+            {
+              'type': 'user',
+              'message': {'content': 'old prompt'},
+            },
+            {
+              'type': 'assistant',
+              'message': {'content': 'old reply'},
+            },
+          ],
+        });
+      }
+    };
+    StepSession.debugSocketFactory = (url, headers) async => socket;
+    use(TaskController(app: agent(transport: AcpTransportKind.step)));
+
+    await task.connect(
+      selection: const WorkspaceSelection(
+        cwd: '/work/project',
+        workspaceName: 'project',
+        sessionId: 's-1',
+      ),
+    );
+
+    expect(task.items.map((item) => item.text), ['old prompt', 'old reply']);
+  });
+
   test('opening another task starts from an empty transcript', () async {
     final second = TrackedSession();
     use(

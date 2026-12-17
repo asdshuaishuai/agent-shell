@@ -47,7 +47,7 @@ class ConnectTile extends StatelessWidget {
                   : Padding(
                       padding: const EdgeInsets.all(2),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(AppRadii.icon),
                         child: Image.asset(
                           asset!,
                           width: 34,

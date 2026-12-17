@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/design_tokens.dart';
+
 /// Renders a code diff as clear `-` / `+` lines instead of interleaving the
 /// old and new fragments (which becomes unreadable in a narrow workspace pane).
 class DiffView extends StatefulWidget {
@@ -161,7 +163,7 @@ class _DiffViewState extends State<DiffView> {
             color: theme.colorScheme.surfaceContainerHighest.withValues(
               alpha: dark ? 0.72 : 1,
             ),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadii.tile),
             border: Border.all(
               color: theme.colorScheme.outline.withValues(alpha: 0.45),
             ),

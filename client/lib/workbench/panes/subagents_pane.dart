@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/subagent.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import '../../widgets/subagent_detail.dart';
 import 'pane_empty.dart';
 
@@ -78,7 +79,7 @@ class SubagentCard extends StatelessWidget {
     final color = subagentColor(subagent.status);
     return SurfaceCard(
       padding: EdgeInsets.zero,
-      radius: 14,
+      radius: AppRadii.card,
       material: true,
       child: Theme(
         data: theme.copyWith(dividerColor: Colors.transparent),
@@ -92,7 +93,7 @@ class SubagentCard extends StatelessWidget {
             height: 32,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.13),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadii.icon),
             ),
             child: Icon(subagentIcon(subagent.status), size: 17, color: color),
           ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_strings.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import '../../widgets/diff_view.dart';
 import '../../widgets/split_diff_view.dart';
 import '../workspace_change.dart';
@@ -76,7 +77,7 @@ class _FileChangeTileState extends State<FileChangeTile> {
             height: 32,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.13),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadii.icon),
             ),
             child: Icon(fileChangeIcon(status), size: 16, color: color),
           ),

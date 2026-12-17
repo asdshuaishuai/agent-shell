@@ -3,6 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../widgets/remote_image.dart';
+import '../../ui/design_tokens.dart';
 import 'code_highlighter.dart';
 
 /// Text an agent wrote, as Markdown. An image that is not loaded says so in
@@ -15,7 +16,7 @@ Widget agentMarkdown(String text, CodeHighlighter highlighter) => MarkdownBody(
   imageBuilder: (uri, title, alt) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadii.tile),
       child: RemoteImage(
         uri: uri,
         fallback: (context) => blockedImage(context, alt),
@@ -31,7 +32,7 @@ Widget blockedImage(BuildContext context, String? alt) {
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadii.tile),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,

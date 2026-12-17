@@ -296,7 +296,10 @@ class StepSession implements AgentSession {
   /// Replays the persisted turns of a resumed StepCode task. Call this after
   /// subscribing to [events]; history is best effort and never fails the live
   /// session.
-  Future<void> loadHistory({int limit = 500}) async {
+  Future<void> loadHistory({
+    int limit = 500,
+    void Function(AcpEvent)? onEvent,
+  }) async {
     if (_disposed) return;
     try {
       final response = await _sendRequest('session.messages', {'limit': limit});
@@ -306,20 +309,31 @@ class StepSession implements AgentSession {
       if (messages is! List) return;
       for (final raw in messages) {
         if (raw is! Map) continue;
-        _emitHistory(_record(raw));
+        _emitHistory(_record(raw), onEvent);
       }
     } on Object {
       // History is optional; a live session still works without it.
     }
   }
 
-  void _emitHistory(Map<String, dynamic> entry) {
+  void _emitHistory(
+    Map<String, dynamic> entry,
+    void Function(AcpEvent)? onEvent,
+  ) {
+    void emit(AcpEvent event) {
+      if (onEvent != null) {
+        onEvent(event);
+      } else {
+        _events.add(event);
+      }
+    }
+
     final type = entry['type'];
     final body = _record(entry['message']);
     final content = body['content'];
     if (type == 'user') {
       if (content is String) {
-        if (content.trim().isNotEmpty) _events.add(AcpUserText(content));
+        if (content.trim().isNotEmpty) emit(AcpUserText(content));
         return;
       }
       if (content is! List) return;
@@ -328,12 +342,12 @@ class StepSession implements AgentSession {
         final block = _record(raw);
         if (block['type'] == 'text') {
           final text = block['text']?.toString() ?? '';
-          if (text.trim().isNotEmpty) _events.add(AcpUserText(text));
+          if (text.trim().isNotEmpty) emit(AcpUserText(text));
         } else if (block['type'] == 'tool_result') {
           final toolId = block['tool_use_id']?.toString();
           if (toolId == null) continue;
           final isError = block['is_error'] == true;
-          _events.add(
+          emit(
             AcpToolCall(
               toolCallId: toolId,
               title: _toolTitles[toolId] ?? 'Tool',
@@ -347,7 +361,7 @@ class StepSession implements AgentSession {
     }
     if (type != 'assistant') return;
     if (content is String) {
-      if (content.trim().isNotEmpty) _events.add(AcpTextChunk(content));
+      if (content.trim().isNotEmpty) emit(AcpTextChunk(content));
       return;
     }
     if (content is! List) return;
@@ -357,17 +371,17 @@ class StepSession implements AgentSession {
       switch (block['type']) {
         case 'text':
           final text = block['text']?.toString() ?? '';
-          if (text.trim().isNotEmpty) _events.add(AcpTextChunk(text));
+          if (text.trim().isNotEmpty) emit(AcpTextChunk(text));
         case 'thinking':
         case 'reasoning':
           final text = block['text']?.toString() ?? '';
-          if (text.trim().isNotEmpty) _events.add(AcpThoughtChunk(text));
+          if (text.trim().isNotEmpty) emit(AcpThoughtChunk(text));
         case 'tool_use':
           final id = block['id']?.toString();
           if (id == null) continue;
           final title = block['name']?.toString() ?? 'Tool';
           _toolTitles[id] = title;
-          _events.add(
+          emit(
             AcpToolCall(
               toolCallId: id,
               title: title,

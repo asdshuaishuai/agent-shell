@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import '../panes/pane_empty.dart';
 import 'commands.dart';
 
@@ -165,7 +166,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       ),
       backgroundColor: panelColor(context),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadii.card),
         side: BorderSide(color: hairlineColor(context)),
       ),
       clipBehavior: Clip.antiAlias,

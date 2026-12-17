@@ -4,6 +4,7 @@ import '../../l10n/app_strings.dart';
 import '../../services/acp_session.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import 'pane_empty.dart';
 
 /// The agent's plan as a list, with how much of it is done.
@@ -85,7 +86,7 @@ class PlanEntryTile extends StatelessWidget {
     };
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      radius: 12,
+      radius: AppRadii.tile,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

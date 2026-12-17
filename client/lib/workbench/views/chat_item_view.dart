@@ -305,7 +305,7 @@ class _ChatItemViewState extends State<ChatItemView> {
       height: 36,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(AppRadii.icon),
       ),
       child: Icon(operationIcon(item.toolKind), size: 18, color: color),
     );
@@ -749,7 +749,7 @@ class _ChatItemViewState extends State<ChatItemView> {
                   height: 34,
                   decoration: BoxDecoration(
                     color: AppColors.amber.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(AppRadii.icon),
                   ),
                   child: const Icon(
                     Icons.gpp_maybe_outlined,
@@ -967,7 +967,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     }
     if (bytes == null) return _imageDecodeError(image);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadii.card),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: Image.memory(
@@ -1011,7 +1011,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             height: 36,
             decoration: BoxDecoration(
               color: theme.colorScheme.secondary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(AppRadii.icon),
             ),
             child: Icon(
               Icons.insert_drive_file_outlined,
