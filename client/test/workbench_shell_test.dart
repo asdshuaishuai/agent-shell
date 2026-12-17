@@ -3,6 +3,7 @@ import 'package:agent_shell_mvp/models/mini_app.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
 import 'package:agent_shell_mvp/ui/app_widgets.dart';
 import 'package:agent_shell_mvp/workbench/chrome/activity_bar.dart';
+import 'package:agent_shell_mvp/workbench/chrome/all_agents_sidebar.dart';
 import 'package:agent_shell_mvp/workbench/chrome/sidebar.dart';
 import 'package:agent_shell_mvp/workbench/chrome/status_bar.dart';
 import 'package:agent_shell_mvp/workbench/chrome/tab_strip.dart';
@@ -86,11 +87,11 @@ void main() {
       await settle(tester);
 
       expect(find.byType(WideWorkbenchShell), findsOneWidget);
-      // The strip of agents, and the sidebar of the one picked.
+      // The strip of agents, and the cross-agent sidebar overview.
       expect(find.byTooltip('StepCode'), findsOneWidget);
       expect(find.byTooltip('Claude Code'), findsOneWidget);
-      // The sidebar's heading and its row of open tasks, the tab, and the
-      // status bar.
+      expect(find.byType(AllAgentsSidebar), findsOneWidget);
+      expect(find.text('All agents'), findsOneWidget);
       expect(find.text('StepCode'), findsNWidgets(4));
       expect(find.text('New task'), findsOneWidget);
       // One tab, one conversation, one composer.
@@ -430,8 +431,15 @@ void main() {
 
       await tester.tap(find.byTooltip(AppStrings.current.t('workbench.menu')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Claude Code'), findsOneWidget);
-      expect(find.byTooltip('StepCode'), findsOneWidget);
+      expect(find.byType(AllAgentsSidebar), findsOneWidget);
+      expect(find.text('Claude Code'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AllAgentsSidebar),
+          matching: find.textContaining('StepCode'),
+        ),
+        findsWidgets,
+      );
 
       await tester.tap(find.text('New task'));
       await settle(tester);

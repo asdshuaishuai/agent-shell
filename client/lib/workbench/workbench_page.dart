@@ -201,6 +201,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
     _workbench = workbench;
     workbench.addListener(_onWorkbenchChanged);
+    if (workbench.agents.length > 1) workbench.showAllInSidebar();
     try {
       final seed = WorkbenchPage.debugSeed;
       if (seed != null) {
@@ -335,20 +336,24 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     if (asked != null && asked.sessionId != null) {
       final index = await workbench.loadIndex(app);
       if (!mounted) return;
-      if (index != null && !_hasTask(index, asked.sessionId!)) {
-        selection = WorkspaceSelection(
-          cwd: asked.cwd,
-          workspaceName: asked.workspaceName,
-        );
+      // The catalog may be stale or temporarily incomplete. Never turn a
+      // requested resume into a new session just because it is not listed;
+      // let the bridge/agent return the real resume error instead.
+      for (final workspace
+          in index?.workspaces ?? const <AgentWorkspaceInfo>[]) {
+        for (final task in workspace.sessions) {
+          if (task.id != asked.sessionId) continue;
+          selection = WorkspaceSelection(
+            cwd: asked.cwd,
+            workspaceName: asked.workspaceName,
+            sessionId: asked.sessionId,
+            taskTitle: task.title,
+          );
+        }
       }
     }
     await _openTask(app, selection: selection, prompt: widget.initialPrompt);
   }
-
-  static bool _hasTask(AgentWorkspaceIndex index, String sessionId) =>
-      index.workspaces.any(
-        (workspace) => workspace.sessions.any((task) => task.id == sessionId),
-      );
 
   /// Adds a task of [app] and puts it in front. Without a [selection] the
   /// task starts where [app] points, or where the user picks.
@@ -372,7 +377,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       target: target,
     );
     if (!mounted) return;
-    workbench.showInSidebar(app);
+    if (!workbench.showsAllAgents) workbench.showInSidebar(app);
     if (prompt != null && prompt.isNotEmpty) _pendingPrompts[entry.id] = prompt;
     _sendPendingPrompts();
   }

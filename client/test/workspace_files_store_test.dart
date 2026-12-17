@@ -133,19 +133,26 @@ void main() {
       await files.open(one, '');
       await files.open(one, 'lib');
       expect(files.entriesOf(one, 'lib')?.single.name, 'a.dart');
+      await files.read(one, 'lib/a.dart');
+      expect(files.textOf(one, 'lib/a.dart'), isNotNull);
 
       lib = [
         const WorkspaceFileEntry(name: 'b.dart', kind: WorkspaceFileKind.file),
       ];
       await files.refresh(one);
-      expect(asked.sublist(2), ['/w/one:', '/w/one:lib']);
+      expect(asked.sublist(3), ['/w/one:', '/w/one:lib']);
       expect(files.entriesOf(one, 'lib')?.single.name, 'b.dart');
+      expect(
+        files.textOf(one, 'lib/a.dart'),
+        isNull,
+        reason: 'an open file reloads after the workspace changes',
+      );
 
       // A workspace that was let go of is read from its own folder.
       files.forget(one);
       expect(files.folders, isEmpty);
       await files.refresh(one);
-      expect(asked.sublist(4), ['/w/one:']);
+      expect(asked.sublist(5), ['/w/one:']);
     },
   );
 

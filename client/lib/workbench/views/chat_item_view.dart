@@ -9,6 +9,7 @@ import '../../l10n/app_strings.dart';
 import '../../services/acp_session.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
+import '../../ui/design_tokens.dart';
 import '../../widgets/diff_view.dart';
 import '../chat_item.dart';
 import '../panes/output_pane.dart';
@@ -31,6 +32,7 @@ class ChatItemView extends StatefulWidget {
     required this.controller,
     required this.highlighter,
     this.wide = false,
+    this.streaming = false,
     this.onOpenDiff,
   });
 
@@ -44,6 +46,9 @@ class ChatItemView extends StatefulWidget {
   /// a tool call is one line, and a file's change is shown in a tab.
   final bool wide;
 
+  /// The agent is still appending to this entry.
+  final bool streaming;
+
   /// Asks to show how the task changed the file at this path, in a tab.
   final ValueChanged<String>? onOpenDiff;
 
@@ -52,6 +57,50 @@ class ChatItemView extends StatefulWidget {
 }
 
 class _ChatItemViewState extends State<ChatItemView> {
+  final Map<String, Widget> _markdownCache = {};
+  Brightness? _markdownBrightness;
+
+  Widget _markdownOf(String text) {
+    final brightness = Theme.of(context).brightness;
+    if (_markdownBrightness != brightness) {
+      _markdownBrightness = brightness;
+      _markdownCache.clear();
+    }
+    final cached = _markdownCache[text];
+    if (cached != null) return cached;
+    final rendered = agentMarkdown(text, widget.highlighter.around(context));
+    _markdownCache[text] = rendered;
+    if (_markdownCache.length > 16) {
+      _markdownCache.remove(_markdownCache.keys.first);
+    }
+    return rendered;
+  }
+
+  Widget _withStreamingCaret(Widget child) {
+    if (!widget.streaming) return child;
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: child),
+        Padding(
+          padding: const EdgeInsets.only(left: 3, top: 3),
+          child: Semantics(
+            label: AppStrings.current.t('acp.streaming'),
+            child: Container(
+              width: 2,
+              height: 14,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
@@ -98,30 +147,27 @@ class _ChatItemViewState extends State<ChatItemView> {
         alignment: Alignment.centerRight,
         child: Container(
           constraints: const BoxConstraints(maxWidth: 560),
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.violet, Color(0xFF5B8CFF)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            color: theme.colorScheme.primaryContainer,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(20),
-              topRight: Radius.circular(6),
-              bottomLeft: Radius.circular(20),
-              bottomRight: Radius.circular(20),
+              topLeft: Radius.circular(AppRadii.card),
+              topRight: Radius.circular(AppSpacing.xs),
+              bottomLeft: Radius.circular(AppRadii.card),
+              bottomRight: Radius.circular(AppRadii.card),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.violet.withValues(alpha: 0.22),
-                blurRadius: 18,
-                offset: const Offset(0, 7),
-              ),
-            ],
+            border: Border.all(
+              color: theme.colorScheme.primary.withValues(alpha: 0.14),
+            ),
           ),
           child: SelectableText(
             item.text,
-            style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onPrimaryContainer,
+            ),
           ),
         ),
       ),
@@ -136,22 +182,25 @@ class _ChatItemViewState extends State<ChatItemView> {
         alignment: Alignment.centerLeft,
         child: Container(
           constraints: const BoxConstraints(maxWidth: 640),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           decoration: BoxDecoration(
-            color: theme.brightness == Brightness.dark
-                ? const Color(0xFF171D2B).withValues(alpha: 0.94)
-                : theme.colorScheme.surface.withValues(alpha: 0.95),
+            color: theme.colorScheme.surfaceContainerLow,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(6),
-              topRight: Radius.circular(20),
-              bottomLeft: Radius.circular(20),
-              bottomRight: Radius.circular(20),
+              topLeft: Radius.circular(AppSpacing.xs),
+              topRight: Radius.circular(AppRadii.card),
+              bottomLeft: Radius.circular(AppRadii.card),
+              bottomRight: Radius.circular(AppRadii.card),
             ),
             border: Border.all(
-              color: theme.colorScheme.outline.withValues(alpha: 0.7),
+              color: theme.colorScheme.outline.withValues(alpha: 0.5),
             ),
           ),
-          child: agentMarkdown(item.text, widget.highlighter.around(context)),
+          child: _withStreamingCaret(_markdownOf(item.text)),
         ),
       ),
     );
@@ -183,10 +232,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             children: [
               Align(
                 alignment: Alignment.centerLeft,
-                child: agentMarkdown(
-                  item.text,
-                  widget.highlighter.around(context),
-                ),
+                child: _markdownOf(item.text),
               ),
             ],
           ),
@@ -311,10 +357,7 @@ class _ChatItemViewState extends State<ChatItemView> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: agentMarkdown(
-                            text,
-                            widget.highlighter.around(context),
-                          ),
+                          child: _markdownOf(text),
                         ),
                       ),
                     for (final diff in visibleDiffs)
@@ -375,11 +418,14 @@ class _ChatItemViewState extends State<ChatItemView> {
       padding: const EdgeInsets.fromLTRB(0, 16, 0, 10),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
         decoration: BoxDecoration(
-          color: tint.withValues(alpha: dark ? 0.17 : 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: tint.withValues(alpha: 0.16)),
+          color: tint.withValues(alpha: dark ? 0.12 : 0.06),
+          borderRadius: BorderRadius.circular(AppRadii.tile),
+          border: Border.all(color: tint.withValues(alpha: 0.12)),
         ),
         child: SelectableText(
           item.text,
@@ -394,7 +440,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Align(
       alignment: Alignment.centerLeft,
-      child: agentMarkdown(item.text, widget.highlighter.around(context)),
+      child: _withStreamingCaret(_markdownOf(item.text)),
     ),
   );
 
@@ -419,7 +465,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
             fontStyle: FontStyle.italic,
           ),
-          child: agentMarkdown(item.text, widget.highlighter.around(context)),
+          child: _markdownOf(item.text),
         ),
       ],
     );
@@ -446,7 +492,7 @@ class _ChatItemViewState extends State<ChatItemView> {
       for (final text in item.toolTexts)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: agentMarkdown(text, widget.highlighter.around(context)),
+          child: _markdownOf(text),
         ),
       for (final image in item.images)
         Padding(

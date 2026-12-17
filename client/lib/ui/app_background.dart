@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 
 class AppBackground extends StatelessWidget {
-  const AppBackground({super.key, required this.child, this.showGrid = true});
+  const AppBackground({super.key, required this.child, this.showGrid = false});
 
   final Widget child;
   final bool showGrid;
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final gridColor = dark
-        ? Colors.white.withValues(alpha: 0.055)
-        : AppColors.violet.withValues(alpha: 0.07);
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final gridColor = theme.colorScheme.onSurface.withValues(
+      alpha: dark ? 0.05 : 0.035,
+    );
 
     return Stack(
       fit: StackFit.expand,
@@ -29,20 +30,6 @@ class AppBackground extends StatelessWidget {
             ),
           ),
         ),
-        Positioned(
-          top: -150,
-          left: -110,
-          width: 360,
-          height: 360,
-          child: _Glow(color: AppColors.violet, opacity: dark ? 0.32 : 0.16),
-        ),
-        Positioned(
-          top: -110,
-          right: -140,
-          width: 340,
-          height: 340,
-          child: _Glow(color: AppColors.cyan, opacity: dark ? 0.20 : 0.10),
-        ),
         if (showGrid)
           Positioned.fill(
             child: IgnorePointer(
@@ -51,28 +38,6 @@ class AppBackground extends StatelessWidget {
           ),
         child,
       ],
-    );
-  }
-}
-
-class _Glow extends StatelessWidget {
-  const _Glow({required this.color, required this.opacity});
-
-  final Color color;
-  final double opacity;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [
-            color.withValues(alpha: opacity),
-            color.withValues(alpha: 0),
-          ],
-        ),
-      ),
     );
   }
 }

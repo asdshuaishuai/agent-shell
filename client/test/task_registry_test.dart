@@ -332,7 +332,7 @@ void main() {
   });
 
   test(
-    'the registry speaks up for tabs and badges, and for the task in front',
+    'the registry speaks up for tabs and badges, not streamed text',
     () async {
       var told = 0;
       registry.addListener(() => told += 1);
@@ -346,21 +346,19 @@ void main() {
       registry.activate(front.id);
       final afterConnect = told;
 
-      // What a task behind streams is its own view's business until it is in
-      // front: nothing else shows it.
       (behind.controller.session as TrackedSession).emit(
         const AcpTextChunk('streaming text'),
       );
       await Future<void>.delayed(const Duration(milliseconds: 60));
       expect(told, afterConnect);
 
-      // The task in front is told on all it says: its plan, its output and
-      // its changes are shown in the panels around it.
+      // The conversation observes its controller directly. Streaming text
+      // must not rebuild the registry, the workbench shell or every panel.
       (front.controller.session as TrackedSession).emit(
         const AcpTextChunk('streaming text'),
       );
       await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(told, greaterThan(afterConnect));
+      expect(told, afterConnect);
       final streamed = told;
 
       await behind.controller.send('a turn');

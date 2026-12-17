@@ -147,9 +147,16 @@ class WorkbenchController extends ChangeNotifier {
 
   String? _sidebarAgentId;
 
+  /// The sidebar selection that shows every agent's open tasks together.
+  static const allAgentsId = '__all_agents__';
+
+  /// Whether the sidebar is the cross-agent task overview.
+  bool get showsAllAgents => _sidebarAgentId == allAgentsId;
+
   /// The agent whose workspaces and tasks the sidebar shows: the one picked
   /// last, else the agent of the task in front, else the first there is.
   MiniApp? get sidebarAgent {
+    if (showsAllAgents) return null;
     final wanted = _sidebarAgentId;
     if (wanted != null) {
       for (final agent in agents) {
@@ -170,6 +177,24 @@ class WorkbenchController extends ChangeNotifier {
     _sidebarAgentId = app.id;
     _notify();
   }
+
+  /// Shows every agent's open tasks in the sidebar, grouped by what needs
+  /// attention. This is the default desktop view when several agents exist.
+  void showAllInSidebar() {
+    if (_sidebarAgentId == allAgentsId && !filesInSidebar) return;
+    _sidebarAgentId = allAgentsId;
+    if (filesInSidebar) {
+      setLayout((current) => current.copyWith(sidebarView: 'tasks'));
+    } else {
+      _notify();
+    }
+  }
+
+  /// The agent a new task should use when the sidebar has no single filter.
+  MiniApp? get newTaskAgent =>
+      sidebarAgent ??
+      registry.active?.controller.app ??
+      (agents.isEmpty ? null : agents.first);
 
   /// Asks for the tasks of [app] in the sidebar, where it was showing the
   /// files of a workspace. Putting a task in front does not: the files stay
@@ -193,6 +218,11 @@ class WorkbenchController extends ChangeNotifier {
   final Map<String, AgentWorkspaceIndex> _indexes = {};
   final Set<String> _loading = {};
   final Map<String, Future<AgentWorkspaceIndex?>> _pending = {};
+  final Map<String, ({TaskEntry entry, VoidCallback listener})>
+  _workspaceListeners = {};
+  final Map<WorkspaceFolder, Timer> _fileRefreshTimers = {};
+  final Map<String, String> _catalogKeys = {};
+  final Map<String, bool> _busyStates = {};
 
   /// What the agent of [app] remembers, as far as it was read. Null while
   /// nothing was, or for an agent that has no workspaces.
@@ -589,6 +619,8 @@ class WorkbenchController extends ChangeNotifier {
   /// connecting.
   void _onRegistryChanged() {
     final open = {for (final entry in registry.tasks) entry.id};
+    _syncWorkspaceListeners(open);
+    _syncCatalogStates(open);
     _taskTabs.removeWhere((tab) => !open.contains(tab.taskId));
     final active = _activeTaskTabId;
     if (active != null && !_taskTabs.any((tab) => tab.id == active)) {
@@ -597,7 +629,10 @@ class WorkbenchController extends ChangeNotifier {
     // What was read of a workspace no task works in any more is let go of.
     final atWork = {for (final entry in registry.tasks) ?folderOf(entry)};
     for (final folder in files.folders.toList()) {
-      if (!atWork.contains(folder)) files.forget(folder);
+      if (!atWork.contains(folder)) {
+        _fileRefreshTimers.remove(folder)?.cancel();
+        files.forget(folder);
+      }
     }
     _settleSplit();
     for (final entry in registry.tasks) {
@@ -614,6 +649,54 @@ class WorkbenchController extends ChangeNotifier {
     _notify();
   }
 
+  void _syncWorkspaceListeners(Set<String> open) {
+    for (final id in _workspaceListeners.keys.toList()) {
+      if (open.contains(id)) continue;
+      final saved = _workspaceListeners.remove(id)!;
+      saved.entry.controller.workspaceChanges.removeListener(saved.listener);
+    }
+    for (final entry in registry.tasks) {
+      if (_workspaceListeners.containsKey(entry.id)) continue;
+      late final VoidCallback listener;
+      listener = () => _scheduleFilesRefresh(entry);
+      _workspaceListeners[entry.id] = (entry: entry, listener: listener);
+      entry.controller.workspaceChanges.addListener(listener);
+    }
+  }
+
+  void _scheduleFilesRefresh(TaskEntry entry) {
+    final folder = folderOf(entry);
+    if (folder == null || !files.folders.contains(folder)) return;
+    _fileRefreshTimers.remove(folder)?.cancel();
+    _fileRefreshTimers[folder] = Timer(const Duration(milliseconds: 250), () {
+      _fileRefreshTimers.remove(folder);
+      if (!_disposed && files.folders.contains(folder)) {
+        unawaited(files.refresh(folder));
+      }
+    });
+  }
+
+  void _syncCatalogStates(Set<String> open) {
+    _catalogKeys.removeWhere((id, _) => !open.contains(id));
+    _busyStates.removeWhere((id, _) => !open.contains(id));
+    for (final entry in registry.tasks) {
+      final controller = entry.controller;
+      final selection = controller.selection;
+      final key = selection == null
+          ? ''
+          : '${selection.cwd}|${selection.sessionId}|${selection.taskTitle}';
+      final previousKey = _catalogKeys[entry.id];
+      final wasBusy = _busyStates[entry.id];
+      final busy = controller.busy;
+      _catalogKeys[entry.id] = key;
+      _busyStates[entry.id] = busy;
+      if (selection?.sessionId == null) continue;
+      if (previousKey != key || (wasBusy == true && !busy)) {
+        unawaited(loadIndex(controller.app));
+      }
+    }
+  }
+
   final Map<String, bool> _connecting = {};
 
   /// Ends every task and writes the arrangement down; call once the page is
@@ -621,8 +704,20 @@ class WorkbenchController extends ChangeNotifier {
   Future<void> close() async {
     // The task the user was at is the one to pick up next time.
     _remember();
+    _detachWorkspaceListeners();
     await layoutStore.flush();
     await registry.closeAll();
+  }
+
+  void _detachWorkspaceListeners() {
+    for (final saved in _workspaceListeners.values) {
+      saved.entry.controller.workspaceChanges.removeListener(saved.listener);
+    }
+    _workspaceListeners.clear();
+    for (final timer in _fileRefreshTimers.values) {
+      timer.cancel();
+    }
+    _fileRefreshTimers.clear();
   }
 
   void _notify() {
@@ -632,6 +727,7 @@ class WorkbenchController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _detachWorkspaceListeners();
     registry.removeListener(_onRegistryChanged);
     layoutStore.removeListener(_notify);
     layoutStore.dispose();

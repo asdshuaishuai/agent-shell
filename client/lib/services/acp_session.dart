@@ -413,15 +413,16 @@ abstract class AgentSession {
 /// for `initialize`, which is before the page subscribes. The page takes these
 /// right after it subscribes.
 class EarlyEvents {
-  static const _limit = 20;
+  EarlyEvents({this.limit = 20});
 
+  final int limit;
   final List<AcpEvent> _events = [];
 
   /// Passes [event] to [stream], or keeps it while the stream has no listener.
   void deliver(AcpEvent event, StreamController<AcpEvent> stream) {
     if (stream.hasListener) {
       stream.add(event);
-    } else if (_events.length < _limit) {
+    } else if (_events.length < limit) {
       _events.add(event);
     }
   }
@@ -438,6 +439,7 @@ class AcpSession implements AgentSession {
   AcpSession._(this._events);
 
   final StreamController<AcpEvent> _events;
+  final EarlyEvents _early = EarlyEvents(limit: 1000);
   final Map<String, Completer<RequestPermissionResponse>> _pendingPermissions =
       {};
   int _permissionSeq = 0;
@@ -469,6 +471,15 @@ class AcpSession implements AgentSession {
   @override
   Stream<AcpEvent> get events => _events.stream;
 
+  /// Events raised while the session was still opening, including history
+  /// replayed by `session/load`. The first subscriber takes them in order.
+  List<AcpEvent> takeEarlyEvents() => _early.take();
+
+  void _emit(AcpEvent event) {
+    if (_disposed || _events.isClosed) return;
+    _early.deliver(event, _events);
+  }
+
   @override
   String? get sessionId => _sessionId;
 
@@ -499,6 +510,11 @@ class AcpSession implements AgentSession {
     if (uri == null || !TransportSecurity.isLoopbackHost(uri.host)) {
       return null;
     }
+    // A direct local process has no bridge to rewrite `session/new` into
+    // `session/load` or `session/resume`. Keep existing sessions on the bridge
+    // path instead of silently opening a new local session.
+    final session = uri.queryParameters['session'];
+    if (session != null && session.isNotEmpty) return null;
     return AcpSpec(
       transport: AcpTransportKind.local,
       target: id,
@@ -574,7 +590,7 @@ class AcpSession implements AgentSession {
       }
     }
     _pendingPermissions.clear();
-    if (!_events.isClosed) _events.add(const AcpDisconnected());
+    _emit(const AcpDisconnected());
   }
 
   Future<void> _start(AcpSpec spec, {String? target}) async {
@@ -609,7 +625,7 @@ class AcpSession implements AgentSession {
     if (_preferDshAccount) {
       await _preferDshAccountModel(session);
     }
-    _events.add(AcpConnected(session.sessionId));
+    _emit(AcpConnected(session.sessionId));
   }
 
   /// The way to the agent, and the folder its session runs in.
@@ -766,7 +782,7 @@ class AcpSession implements AgentSession {
       if (setting != null) choices.add(setting);
     }
     final settings = _settings = AcpSettings(List.unmodifiable(choices));
-    if (!_disposed && !_events.isClosed) _events.add(settings);
+    _emit(settings);
   }
 
   /// The setting behind one of the agent's options, or null for one that
@@ -988,7 +1004,7 @@ class AcpSession implements AgentSession {
       );
       final usage = response.usage;
       if (usage != null) {
-        _events.add(
+        _emit(
           AcpTurnUsage(
             inputTokens: usage.inputTokens,
             outputTokens: usage.outputTokens,
@@ -1000,7 +1016,7 @@ class AcpSession implements AgentSession {
         );
       }
     } finally {
-      if (!_disposed) _events.add(const AcpTurnEnd());
+      if (!_disposed) _emit(const AcpTurnEnd());
     }
   }
 
@@ -1083,7 +1099,7 @@ class _AcpClient extends Client {
     if (session._disposed || session._events.isClosed) return;
     final metaMessages = extractA2uiMessages(params.meta?['a2ui']);
     if (metaMessages != null) {
-      session._events.add(AcpA2ui(metaMessages));
+      session._emit(AcpA2ui(metaMessages));
     }
 
     final update = params.update;
@@ -1092,12 +1108,12 @@ class _AcpClient extends Client {
       if (content is TextContentBlock) {
         final a2ui = extractA2uiMessages(content.text);
         if (a2ui != null) {
-          session._events.add(AcpA2ui(a2ui));
+          session._emit(AcpA2ui(a2ui));
         } else {
-          session._events.add(AcpTextChunk(content.text));
+          session._emit(AcpTextChunk(content.text));
         }
       } else if (content is ImageContentBlock) {
-        session._events.add(
+        session._emit(
           AcpImage(
             data: content.data,
             mimeType: content.mimeType,
@@ -1105,7 +1121,7 @@ class _AcpClient extends Client {
           ),
         );
       } else if (content is ResourceLinkContentBlock) {
-        session._events.add(
+        session._emit(
           AcpResource(
             name: content.name,
             uri: content.uri,
@@ -1118,15 +1134,15 @@ class _AcpClient extends Client {
     } else if (update is UserMessageChunkSessionUpdate) {
       final content = update.content;
       if (content is TextContentBlock && content.text.trim().isNotEmpty) {
-        session._events.add(AcpUserText(content.text));
+        session._emit(AcpUserText(content.text));
       }
     } else if (update is AgentThoughtChunkSessionUpdate) {
       final content = update.content;
       if (content is TextContentBlock) {
-        session._events.add(AcpThoughtChunk(content.text));
+        session._emit(AcpThoughtChunk(content.text));
       }
     } else if (update is ToolCallSessionUpdate) {
-      session._events.add(
+      session._emit(
         _toolCall(
           toolCallId: update.toolCallId,
           title: update.title,
@@ -1139,7 +1155,7 @@ class _AcpClient extends Client {
         ),
       );
     } else if (update is ToolCallUpdateSessionUpdate) {
-      session._events.add(
+      session._emit(
         _toolCall(
           toolCallId: update.toolCallId,
           title: update.title ?? update.name ?? '',
@@ -1153,7 +1169,7 @@ class _AcpClient extends Client {
         ),
       );
     } else if (update is PlanSessionUpdate) {
-      session._events.add(
+      session._emit(
         AcpPlan([
           for (final entry in update.entries)
             AcpPlanEntry(
@@ -1164,7 +1180,7 @@ class _AcpClient extends Client {
         ]),
       );
     } else if (update is UsageUpdate) {
-      session._events.add(AcpUsage(used: update.used, size: update.size));
+      session._emit(AcpUsage(used: update.used, size: update.size));
     } else if (update is ConfigOptionUpdate) {
       // The whole list again: what was shown before is replaced.
       session._configOptions = update.configOptions;
@@ -1254,7 +1270,7 @@ class _AcpClient extends Client {
     final requestId = 'perm-${session._permissionSeq++}';
     final completer = Completer<RequestPermissionResponse>();
     session._pendingPermissions[requestId] = completer;
-    session._events.add(
+    session._emit(
       AcpPermissionRequest(
         id: requestId,
         toolName: params.toolCall.title ?? AppStrings.current.t('acp.tool'),

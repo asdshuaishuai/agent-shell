@@ -2,12 +2,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 abstract final class AppColors {
-  static const violet = Color(0xFF7C5CFF);
-  static const violetSoft = Color(0xFFA78BFA);
-  static const cyan = Color(0xFF22D3EE);
-  static const teal = Color(0xFF2DD4BF);
-  static const amber = Color(0xFFF5A524);
-  static const rose = Color(0xFFFB7185);
+  static const violet = Color(0xFF5B5BD6);
+  static const violetSoft = Color(0xFFA5A3F5);
+  static const cyan = Color(0xFF3B82F6);
+  static const teal = Color(0xFF159F7A);
+  static const amber = Color(0xFFD97706);
+  static const rose = Color(0xFFE11D48);
 
   static const ink = Color(0xFF0A0C12);
   static const inkSurface = Color(0xFF121622);
@@ -112,12 +112,12 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     labelSmall: base.textTheme.labelSmall?.copyWith(
       fontSize: 10.5,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 0.8,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.2,
     ),
   );
 
-  final radius = BorderRadius.circular(22);
+  final radius = BorderRadius.circular(14);
   final border = BorderSide(
     color: scheme.outline.withValues(alpha: dark ? 0.9 : 0.85),
   );
@@ -152,15 +152,15 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: scheme.outline.withValues(alpha: 0.6)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: scheme.primary, width: 1.4),
       ),
     ),
@@ -168,7 +168,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: text.labelLarge,
       ),
     ),
@@ -176,7 +176,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         side: BorderSide(color: scheme.outline),
         textStyle: text.labelLarge,
       ),
@@ -184,7 +184,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         textStyle: text.labelLarge,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -197,7 +197,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     dialogTheme: DialogThemeData(
       backgroundColor: dark ? AppColors.inkSurface : AppColors.paperSurface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
     ),
@@ -207,14 +207,14 @@ ThemeData buildAppTheme(Brightness brightness) {
       modalBarrierColor: Colors.black.withValues(alpha: 0.45),
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: dark ? AppColors.inkElevated : AppColors.paperText,
       contentTextStyle: text.bodyMedium?.copyWith(color: Colors.white),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     dividerTheme: DividerThemeData(
       color: scheme.outline.withValues(alpha: 0.7),
@@ -224,7 +224,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     popupMenuTheme: PopupMenuThemeData(
       color: dark ? AppColors.inkElevated : AppColors.paperSurface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       textStyle: text.bodyMedium,
     ),
     pageTransitionsTheme: const PageTransitionsTheme(

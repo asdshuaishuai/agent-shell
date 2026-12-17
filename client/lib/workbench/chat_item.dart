@@ -45,6 +45,7 @@ class ChatItem {
   });
 
   final ChatItemKind kind;
+  int revision = 0;
   String text;
   final String? toolId;
   String? title;
@@ -66,6 +67,9 @@ class ChatItem {
 
   /// The agent ended [permission] before the user answered it.
   bool permissionClosed = false;
+
+  /// Marks the entry as changed for views that cache rendered widgets.
+  void touch() => revision++;
 
   factory ChatItem.user(String text) =>
       ChatItem(kind: ChatItemKind.user, text: text);

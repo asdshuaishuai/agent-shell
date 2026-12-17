@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../models/mini_app.dart';
@@ -135,6 +136,39 @@ class DemoWorkbench extends StatefulWidget {
 
 class _DemoWorkbenchState extends State<DemoWorkbench> {
   final _captureKey = GlobalKey();
+  final List<ui.FrameTiming> _perfTimings = [];
+  Timer? _perfTimer;
+  bool _perfCaptureStarted = false;
+
+  void _onPerfTimings(List<ui.FrameTiming> timings) {
+    if (mounted) _perfTimings.addAll(timings);
+  }
+
+  void _startPerfCapture() {
+    _perfCaptureStarted = true;
+    SchedulerBinding.instance.addTimingsCallback(_onPerfTimings);
+    _perfTimer = Timer(const Duration(seconds: 20), () {
+      final samples =
+          _perfTimings
+              .map<int>(
+                (timing) =>
+                    timing.buildDuration.inMicroseconds +
+                    timing.rasterDuration.inMicroseconds,
+              )
+              .toList()
+            ..sort();
+      if (samples.isEmpty) return;
+      final total = samples.fold<int>(0, (sum, value) => sum + value);
+      final average = total / samples.length / 1000;
+      final p95 = samples[(samples.length * 0.95).floor()] / 1000;
+      final worst = samples.last / 1000;
+      debugPrint(
+        'DEMO_PERF frames=${samples.length} '
+        'avg=${average.toStringAsFixed(2)}ms '
+        'p95=${p95.toStringAsFixed(2)}ms worst=${worst.toStringAsFixed(2)}ms',
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -166,10 +200,15 @@ class _DemoWorkbenchState extends State<DemoWorkbench> {
     if (path != null) {
       Timer(options.captureDelay, () => unawaited(_capture(path)));
     }
+    if (Platform.environment['DEMO_PERF'] == '1') _startPerfCapture();
   }
 
   @override
   void dispose() {
+    _perfTimer?.cancel();
+    if (_perfCaptureStarted) {
+      SchedulerBinding.instance.removeTimingsCallback(_onPerfTimings);
+    }
     WorkbenchPage.debugSeed = null;
     WorkbenchPage.debugSessionFactory = null;
     AgentWorkspaceClient.debugFetch = null;
@@ -409,6 +448,7 @@ Future<void> _seed(WorkbenchController workbench, DemoOptions options) async {
     );
   }
   workbench.activateTask(opened.first);
+  if (workbench.agents.length > 1) workbench.showAllInSidebar();
   unawaited(_play(workbench, opened, options));
 }
 

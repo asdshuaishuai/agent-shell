@@ -15,6 +15,7 @@ class TabItem {
     required this.id,
     required this.title,
     required this.icon,
+    this.leading,
     this.state = TabState.idle,
     this.detail,
     this.hint,
@@ -23,6 +24,7 @@ class TabItem {
   final String id;
   final String title;
   final IconData icon;
+  final Widget? leading;
   final TabState state;
 
   /// The whole of what the title shortens, for the tooltip.
@@ -254,7 +256,7 @@ class _TabState extends State<_Tab> {
               ),
               child: Row(
                 children: [
-                  Icon(item.icon, size: 15, color: mark),
+                  item.leading ?? Icon(item.icon, size: 15, color: mark),
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(

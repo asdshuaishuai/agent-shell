@@ -74,9 +74,17 @@ class TaskController extends ChangeNotifier {
   static const maxTranscriptChars = 400000;
 
   final List<ChatItem> _items = [];
+  int _transcriptChars = 0;
   final SubagentTracker _subagents = SubagentTracker();
+
+  /// Changes to the derived workspace view: plan, changed files and tool
+  /// operations. Text streaming does not bump this, so panels can listen here
+  /// without rebuilding for every token.
+  final ValueNotifier<int> workspaceChanges = ValueNotifier(0);
+
   final Set<String> _pendingApprovalIds = {};
   final List<({bool thought, String text})> _pendingChunks = [];
+  int _pendingTextChars = 0;
   final Map<String, ({AcpDiff diff, WorkspaceFileChange change})>
   _workspaceFileCache = {};
   late MessageProcessor<ComponentImplementation> _a2ui = _createA2ui();
@@ -85,6 +93,7 @@ class TaskController extends ChangeNotifier {
   AgentSession? _session;
   StreamSubscription<AcpEvent>? _subscription;
   WorkspaceSelection? _selection;
+  String? _requestedSessionId;
   AgentWorkspaceIndex? _workspaceIndex;
   Timer? _textFlushTimer;
   Timer? _slowStartTimer;
@@ -119,6 +128,7 @@ class TaskController extends ChangeNotifier {
   String? _error;
   bool _closed = false;
   bool _connecting = true;
+  bool _loadingHistory = false;
   bool _slowStart = false;
   bool _busy = false;
   bool _streaming = false;
@@ -136,6 +146,9 @@ class TaskController extends ChangeNotifier {
   AgentSession? get session => _session;
 
   bool get connecting => _connecting;
+
+  /// Earlier messages are being loaded after resuming a persisted session.
+  bool get loadingHistory => _loadingHistory;
 
   bool get slowStart => _slowStart;
 
@@ -272,6 +285,7 @@ class TaskController extends ChangeNotifier {
   void resetConnection() {
     if (_closed) return;
     _connecting = true;
+    _loadingHistory = false;
     _slowStart = false;
     _error = null;
     _authRejected = false;
@@ -291,6 +305,7 @@ class TaskController extends ChangeNotifier {
   }) async {
     final epoch = ++_connectEpoch;
     resetConnection();
+    _requestedSessionId = selection?.sessionId;
     try {
       final spec = app.acp;
       final isStep =
@@ -334,21 +349,33 @@ class TaskController extends ChangeNotifier {
       notifyListeners();
       _adoptSessionId(session.sessionId);
       _subscription = session.events.listen(_onEvent);
-      if (session case final StepSession step) {
-        // What StepCode reported while it was starting arrived before there
-        // was anything to listen.
-        for (final event in step.takeEarlyEvents()) {
-          _onEvent(event);
-        }
+      final early = switch (session) {
+        final StepSession step => step.takeEarlyEvents(),
+        final AcpSession acp => acp.takeEarlyEvents(),
+        _ => const <AcpEvent>[],
+      };
+      // Settings, connection state and resumed history can all arrive while
+      // the session is still opening, before this controller subscribes.
+      for (final event in early) {
+        _onEvent(event);
       }
       final sessionId = session.sessionId;
-      if (sessionId != null) _onEvent(AcpConnected(sessionId));
+      if (sessionId != null && !early.any((event) => event is AcpConnected)) {
+        _onEvent(AcpConnected(sessionId));
+      }
       // What the agent offers, then what the user chose for it before.
       _adoptSettings(session.settings);
       if (replayHistory &&
           session is StepSession &&
           selection?.sessionId != null) {
-        await session.loadHistory();
+        _loadingHistory = true;
+        notifyListeners();
+        try {
+          await session.loadHistory();
+        } finally {
+          _loadingHistory = false;
+          if (!_closed && epoch == _connectEpoch) notifyListeners();
+        }
         if (_closed || epoch != _connectEpoch) return;
       }
     } on Object catch (error) {
@@ -388,6 +415,7 @@ class TaskController extends ChangeNotifier {
       _resetA2ui();
       _approvalsChanged();
       _items.clear();
+      _transcriptChars = 0;
       _omittedItems = 0;
       _subagents.clear();
       _focusedSubagentId = null;
@@ -492,6 +520,7 @@ class TaskController extends ChangeNotifier {
     _approvalsChanged();
     _error = null;
     _items.clear();
+    _transcriptChars = 0;
     _omittedItems = 0;
     _workspaceFileCache.clear();
     _invalidateWorkspace();
@@ -568,15 +597,20 @@ class TaskController extends ChangeNotifier {
       return;
     }
     item.resolvingPermission = true;
+    item.touch();
     unawaited(Haptics.success());
     try {
       await _session?.respondPermission(request.id, option.id);
       _pendingApprovalIds.remove(request.id);
       if (_closed) return;
-      _changed(() => item.resolvedOption = option.name);
+      _changed(() {
+        item.resolvedOption = option.name;
+        item.touch();
+      });
       _approvalsChanged();
     } finally {
       item.resolvingPermission = false;
+      item.touch();
     }
   }
 
@@ -597,6 +631,7 @@ class TaskController extends ChangeNotifier {
         continue;
       }
       item.permissionClosed = true;
+      item.touch();
     }
     if (id == null) {
       _pendingApprovalIds.clear();
@@ -615,17 +650,20 @@ class TaskController extends ChangeNotifier {
       return;
     }
     item.resolvingPermission = true;
+    item.touch();
     unawaited(Haptics.tap());
     try {
       await _session?.cancelPermission(request.id);
       _pendingApprovalIds.remove(request.id);
       if (_closed) return;
-      _changed(
-        () => item.resolvedOption = AppStrings.current.t('acp.cancelled'),
-      );
+      _changed(() {
+        item.resolvedOption = AppStrings.current.t('acp.cancelled');
+        item.touch();
+      });
       _approvalsChanged();
     } finally {
       item.resolvingPermission = false;
+      item.touch();
     }
   }
 
@@ -633,6 +671,7 @@ class TaskController extends ChangeNotifier {
   void focusSubagent(String id) {
     _focusedSubagentId = id;
     _focusRevision++;
+    _invalidateWorkspace();
     notifyListeners();
   }
 
@@ -745,13 +784,19 @@ class TaskController extends ChangeNotifier {
     // Preserve ordering: anything non-textual is a barrier for buffered deltas.
     _flushPendingText();
     if (event is AcpConnected) {
+      final resumed = _requestedSessionId == event.sessionId;
       _changed(() {
         _items.add(
           ChatItem.system(
-            AppStrings.current.t(
-              'acp.connectedSystem',
-              args: {'agent': app.name, 'session': event.sessionId},
-            ),
+            resumed
+                ? AppStrings.current.t(
+                    'acp.resumedSystem',
+                    args: {'session': event.sessionId},
+                  )
+                : AppStrings.current.t(
+                    'acp.connectedSystem',
+                    args: {'agent': app.name, 'session': event.sessionId},
+                  ),
           ),
         );
       });
@@ -810,6 +855,7 @@ class TaskController extends ChangeNotifier {
               item.resources = event.resources;
             }
           }
+          item.touch();
         } else {
           _items.add(ChatItem.tool(event));
         }
@@ -823,6 +869,7 @@ class TaskController extends ChangeNotifier {
         );
         if (index >= 0) {
           _items[index].plan = event.entries;
+          _items[index].touch();
         } else {
           _items.add(ChatItem.plan(event.entries));
         }
@@ -913,9 +960,10 @@ class TaskController extends ChangeNotifier {
         _items.isNotEmpty &&
         _items.first.kind == ChatItemKind.system;
     var start = notice ? 1 : 0;
+    var chars = _transcriptChars - (notice ? chatItemChars(_items.first) : 0);
     var over =
         _items.length - start > maxTranscriptItems ||
-        _charsFrom(start) > maxTranscriptChars;
+        chars > maxTranscriptChars;
     if (!over) return;
     var omitted = 0;
     while (over) {
@@ -925,11 +973,12 @@ class TaskController extends ChangeNotifier {
       );
       // Nothing after the last turn: it has to stay, cut if need be.
       if (nextTurn < 0) break;
+      chars -= _charsRange(start, nextTurn);
       omitted += nextTurn - start;
       start = nextTurn;
       over =
           _items.length - start > maxTranscriptItems ||
-          _charsFrom(start) > maxTranscriptChars;
+          chars > maxTranscriptChars;
     }
     if (over) {
       final guard = _items.indexWhere(
@@ -937,7 +986,6 @@ class TaskController extends ChangeNotifier {
         start,
       );
       final limit = guard < 0 ? _items.length : guard;
-      var chars = _charsFrom(start);
       var cut = start;
       while (cut < limit &&
           (_items.length - cut > maxTranscriptItems ||
@@ -949,27 +997,42 @@ class TaskController extends ChangeNotifier {
       start = cut;
     }
     if (omitted == 0) return;
-    _items.removeRange(notice ? 1 : 0, start);
+    final removeFrom = notice ? 1 : 0;
+    _transcriptChars -= _charsRange(removeFrom, start);
+    _items.removeRange(removeFrom, start);
     _omittedItems += omitted;
     final text = AppStrings.current.t(
       'acp.transcriptTrimmed',
       args: {'count': _omittedItems},
     );
     if (notice) {
+      final before = chatItemChars(_items.first);
       _items.first.text = text;
+      _items.first.touch();
+      _transcriptChars += chatItemChars(_items.first) - before;
     } else {
-      _items.insert(0, ChatItem.system(text));
+      final item = ChatItem.system(text);
+      _items.insert(0, item);
+      _transcriptChars += chatItemChars(item);
     }
     // The workspace lists are derived from the transcript.
     _invalidateWorkspace();
   }
 
-  int _charsFrom(int start) {
+  int _charsRange(int start, int end) {
     var chars = 0;
-    for (var i = start; i < _items.length; i++) {
+    for (var i = start; i < end; i++) {
       chars += chatItemChars(_items[i]);
     }
     return chars;
+  }
+
+  void _recountTranscript() {
+    var chars = 0;
+    for (final item in _items) {
+      chars += chatItemChars(item);
+    }
+    _transcriptChars = chars;
   }
 
   /// Streams arrive as many small deltas. Appending and rebuilding per token
@@ -978,10 +1041,11 @@ class TaskController extends ChangeNotifier {
   void _queueText(String text, {required bool thought}) {
     if (_closed || text.isEmpty) return;
     _pendingChunks.add((thought: thought, text: text));
+    _pendingTextChars += text.length;
     if (_textFlushScheduled) return;
     _textFlushScheduled = true;
     _textFlushTimer = Timer(
-      const Duration(milliseconds: 32),
+      Duration(milliseconds: _pendingTextChars > 2000 ? 64 : 32),
       _flushPendingText,
     );
   }
@@ -995,13 +1059,18 @@ class TaskController extends ChangeNotifier {
     if (_closed || _pendingChunks.isEmpty) return;
     final chunks = List<({bool thought, String text})>.of(_pendingChunks);
     _pendingChunks.clear();
+    _pendingTextChars = 0;
     _changed(() {
       for (final chunk in chunks) {
         if (chunk.thought) {
           if (_items.isNotEmpty && _items.last.kind == ChatItemKind.thought) {
             _items.last.text += chunk.text;
+            _items.last.touch();
+            _transcriptChars += chunk.text.length;
           } else {
-            _items.add(ChatItem.thought(chunk.text));
+            final item = ChatItem.thought(chunk.text);
+            _items.add(item);
+            _transcriptChars += chatItemChars(item);
           }
           continue;
         }
@@ -1009,19 +1078,25 @@ class TaskController extends ChangeNotifier {
             _items.isNotEmpty &&
             _items.last.kind == ChatItemKind.agent) {
           _items.last.text += chunk.text;
+          _items.last.touch();
+          _transcriptChars += chunk.text.length;
         } else {
-          _items.add(ChatItem.agent(chunk.text));
+          final item = ChatItem.agent(chunk.text);
+          _items.add(item);
+          _transcriptChars += chatItemChars(item);
           _streaming = true;
         }
       }
       _trimTranscript();
-    });
+    }, recount: false);
     _scrollToBottom();
   }
 
-  /// Applies [change] and tells the listeners, once.
-  void _changed(void Function() change) {
+  /// Applies [change] and tells the listeners, once. Streaming text maintains
+  /// the character total itself; other changes recount before trimming.
+  void _changed(void Function() change, {bool recount = true}) {
     change();
+    if (recount) _recountTranscript();
     notifyListeners();
   }
 
@@ -1035,6 +1110,7 @@ class TaskController extends ChangeNotifier {
 
   void _invalidateWorkspace() {
     _workspaceRevision++;
+    workspaceChanges.value++;
   }
 
   MessageProcessor<ComponentImplementation> _createA2ui() {
@@ -1095,6 +1171,7 @@ class TaskController extends ChangeNotifier {
     _surfaceDeletedSub?.unsubscribe();
     _a2ui.dispose();
     await closing;
+    workspaceChanges.dispose();
     dispose();
   }
 }

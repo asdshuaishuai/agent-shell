@@ -5,6 +5,7 @@ import 'dart:ui' show Size;
 import 'package:agent_shell_mvp/models/workspace_selection.dart';
 import 'package:agent_shell_mvp/services/acp_session.dart';
 import 'package:agent_shell_mvp/services/agent_workspaces.dart';
+import 'package:agent_shell_mvp/services/workspace_files.dart';
 import 'package:agent_shell_mvp/workbench/chat_item.dart';
 import 'package:agent_shell_mvp/workbench/task_registry.dart';
 import 'package:agent_shell_mvp/workbench/workbench_controller.dart';
@@ -123,6 +124,18 @@ void main() {
         expect(workbench.activeTask, same(picked));
       },
     );
+
+    test('the cross-agent overview can be selected and filtered again', () {
+      workbench.showAllInSidebar();
+      expect(workbench.showsAllAgents, isTrue);
+      expect(workbench.sidebarAgent, isNull);
+      expect(workbench.newTaskAgent, same(step));
+
+      workbench.showInSidebar(claude);
+      expect(workbench.showsAllAgents, isFalse);
+      expect(workbench.sidebarAgent, same(claude));
+      expect(workbench.newTaskAgent, same(claude));
+    });
 
     test('tasks are told apart by agent', () async {
       expect(workbench.tasksOf(step), isEmpty);
@@ -322,6 +335,39 @@ void main() {
       workbench.activateTask(task);
       expect(workbench.activeDiff, isNull);
       expect(workbench.diffTabs, hasLength(1), reason: 'the tab stays');
+    });
+  });
+
+  group('workspace files', () {
+    test('agent changes refresh a workspace tree that has been read', () async {
+      var listings = 0;
+      WorkspaceFilesClient.debugList =
+          (target, {required agent, required cwd, required path}) async {
+            listings += 1;
+            return const [];
+          };
+      final entry = await open(
+        step,
+        selection: const WorkspaceSelection(
+          cwd: '/w/one',
+          workspaceName: 'one',
+        ),
+      );
+      final folder = workbench.folderOf(entry)!;
+      await workbench.files.open(folder, '');
+      expect(listings, 1);
+
+      sessions.single.emit(
+        const AcpToolCall(
+          toolCallId: 't1',
+          title: 'Edit',
+          status: 'completed',
+          diffs: [AcpDiff(path: 'a.dart', newText: 'next')],
+        ),
+      );
+      await delivered();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(listings, greaterThan(1));
     });
   });
 

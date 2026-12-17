@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'design_tokens.dart';
 
 Color colorFromHex(String hex, {Color fallback = AppColors.violet}) {
   final value = hex.replaceFirst('#', '');
@@ -19,23 +20,14 @@ class ShellMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.violet, AppColors.cyan],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(size * 0.3),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.violet.withValues(alpha: 0.35),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: scheme.onPrimary.withValues(alpha: 0.14)),
       ),
       child: Stack(
         children: [
@@ -110,7 +102,7 @@ class AppAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = colorFromHex(accent);
-    final second = Color.lerp(base, AppColors.cyan, 0.45) ?? base;
+    final second = Color.lerp(base, Colors.black, 0.12) ?? base;
     final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     final radius = BorderRadius.circular(size * 0.32);
     final file = iconPath;
@@ -134,9 +126,9 @@ class AppAvatar extends StatelessWidget {
         border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
         boxShadow: [
           BoxShadow(
-            color: base.withValues(alpha: 0.28),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            color: base.withValues(alpha: 0.14),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -251,7 +243,7 @@ class SectionLabel extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              letterSpacing: 1.2,
+              letterSpacing: 0.4,
             ),
           ),
         ),
@@ -287,7 +279,7 @@ class SurfaceCard extends StatelessWidget {
     this.onLongPress,
     this.color,
     this.borderColor,
-    this.radius = 22,
+    this.radius = AppRadii.card,
     this.material = false,
   });
 
@@ -320,9 +312,9 @@ class SurfaceCard extends StatelessWidget {
     );
     final shadows = [
       BoxShadow(
-        color: Colors.black.withValues(alpha: dark ? 0.22 : 0.035),
-        blurRadius: 18,
-        offset: const Offset(0, 8),
+        color: Colors.black.withValues(alpha: dark ? 0.12 : 0.02),
+        blurRadius: 8,
+        offset: const Offset(0, 3),
       ),
     ];
     final content = Padding(padding: padding, child: child);
@@ -369,44 +361,34 @@ class GradientButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final scheme = Theme.of(context).colorScheme;
     return Opacity(
       opacity: enabled ? 1 : 0.45,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [AppColors.violet, Color(0xFF5B8CFF), AppColors.cyan],
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.violet.withValues(alpha: 0.32),
-              blurRadius: 20,
-              offset: const Offset(0, 9),
-            ),
-          ],
+          color: scheme.primary,
+          borderRadius: BorderRadius.circular(AppRadii.field),
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: onPressed,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadii.field),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, color: Colors.white, size: 19),
+                  Icon(icon, color: scheme.onPrimary, size: 19),
                   const SizedBox(width: 9),
                   Flexible(
                     child: Text(
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
+                      style: TextStyle(
+                        color: scheme.onPrimary,
+                        fontWeight: FontWeight.w600,
                         fontSize: 14,
                         letterSpacing: 0.1,
                       ),
@@ -435,14 +417,14 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(AppRadii.panel),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.42),
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(AppRadii.panel),
             border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
           ),
           child: child,

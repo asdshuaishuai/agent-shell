@@ -20,6 +20,10 @@ class ActivityBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelected,
     required this.onHome,
+    this.allSelected = false,
+    this.onShowAll,
+    this.totalOpen = 0,
+    this.totalWaiting = 0,
     this.filesSelected = false,
     this.onFiles,
     this.waiting = const {},
@@ -34,6 +38,12 @@ class ActivityBar extends StatelessWidget {
   final String selectedId;
   final ValueChanged<MiniApp> onSelected;
   final VoidCallback onHome;
+
+  /// Whether the sidebar shows the cross-agent task overview.
+  final bool allSelected;
+  final VoidCallback? onShowAll;
+  final int totalOpen;
+  final int totalWaiting;
 
   /// Whether the sidebar shows the files of the workspace at hand.
   final bool filesSelected;
@@ -56,6 +66,17 @@ class ActivityBar extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 6),
+            if (onShowAll != null)
+              Tooltip(
+                message: AppStrings.current.t('workbench.allAgents'),
+                waitDuration: const Duration(milliseconds: 500),
+                child: _AllItem(
+                  selected: allSelected,
+                  open: totalOpen,
+                  waiting: totalWaiting,
+                  onTap: onShowAll!,
+                ),
+              ),
             Tooltip(
               message: AppStrings.current.t('workbench.files'),
               waitDuration: const Duration(milliseconds: 500),
@@ -90,6 +111,78 @@ class ActivityBar extends StatelessWidget {
   }
 }
 
+/// The cross-agent overview: every open task, with the count that needs the
+/// user first and the total number of open tasks second.
+class _AllItem extends StatelessWidget {
+  const _AllItem({
+    required this.selected,
+    required this.open,
+    required this.waiting,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final int open;
+  final int waiting;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: ActivityBar.width,
+      height: 48,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            children: [
+              if (selected)
+                Positioned(
+                  left: 0,
+                  top: 12,
+                  bottom: 12,
+                  child: Container(
+                    width: 3,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              Center(
+                child: Icon(
+                  Icons.dashboard_customize_outlined,
+                  size: 22,
+                  color: selected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+              if (waiting > 0)
+                Positioned(
+                  right: 6,
+                  top: 5,
+                  child: _Mark(
+                    text: waiting > 9 ? '9+' : '$waiting',
+                    color: AppColors.amber,
+                  ),
+                )
+              else if (open > 0)
+                Positioned(
+                  right: 6,
+                  bottom: 4,
+                  child: _Mark(text: '$open', color: AppColors.teal),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The way to the files of the workspace at hand: a line while the sidebar
 /// shows them.
 class _FilesItem extends StatelessWidget {
@@ -118,7 +211,7 @@ class _FilesItem extends StatelessWidget {
                   child: Container(
                     width: 3,
                     decoration: BoxDecoration(
-                      color: AppColors.cyan,
+                      color: theme.colorScheme.primary,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),

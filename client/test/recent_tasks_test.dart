@@ -224,7 +224,7 @@ void main() {
     });
 
     testWidgets(
-      'a task the agent no longer has is started over in its workspace',
+      'a task missing from a stale catalog is still resumed, not replaced',
       (tester) async {
         final targets = <String?>[];
         WorkbenchPage.debugSessionFactory = (app, target) async {
@@ -261,7 +261,7 @@ void main() {
 
         final query = Uri.parse(targets.single!).queryParameters;
         expect(query['cwd'], '/work/app');
-        expect(query['session'], isNull);
+        expect(query['session'], 'gone');
       },
     );
   });

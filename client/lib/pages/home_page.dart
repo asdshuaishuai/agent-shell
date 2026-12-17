@@ -20,8 +20,8 @@ import 'scan_page.dart';
 import '../ui/adaptive_input.dart';
 import '../ui/adaptive_layout.dart';
 import '../ui/app_background.dart';
-import '../ui/app_theme.dart';
 import '../ui/app_widgets.dart';
+import '../ui/design_tokens.dart';
 import '../ui/haptics.dart';
 import '../widgets/connect_sheet.dart';
 import '../widgets/connect_tile.dart';
@@ -993,23 +993,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.violet.withValues(alpha: 0.22),
-                  AppColors.cyan.withValues(alpha: 0.16),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: theme.colorScheme.primaryContainer,
               shape: BoxShape.circle,
               border: Border.all(
-                color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                color: theme.colorScheme.primary.withValues(alpha: 0.18),
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.smart_toy_outlined,
               size: 30,
-              color: AppColors.violet,
+              color: theme.colorScheme.onPrimaryContainer,
             ),
           ),
           const SizedBox(height: 16),
@@ -1278,7 +1271,7 @@ class _DeleteSwipeBackground extends StatelessWidget {
       padding: const EdgeInsets.only(right: 24),
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadii.card),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

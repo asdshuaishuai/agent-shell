@@ -12,6 +12,7 @@ import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
 import '../../ui/haptics.dart';
 import '../chrome/sidebar.dart';
+import '../chrome/all_agents_sidebar.dart';
 import '../chrome/tab_state.dart';
 import '../panes/changes_pane.dart';
 import '../panes/files_pane.dart';
@@ -165,7 +166,7 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
     final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      drawer: agent == null
+      drawer: _workbench.agents.isEmpty
           ? null
           : Drawer(
               width: math.min(320.0, MediaQuery.sizeOf(context).width * 0.86),
@@ -183,9 +184,9 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                 task: task,
                 onSwitch: () => _showTaskSwitcher(context, s),
                 onStop: task == null ? null : () => task.controller.stop(),
-                onNewTask: agent == null
+                onNewTask: _workbench.newTaskAgent == null
                     ? null
-                    : () => widget.actions.newTask(agent),
+                    : () => widget.actions.newTask(_workbench.newTaskAgent!),
                 onUsage: widget.actions.showUsage,
                 onSettings:
                     task != null && hasSettings(task.controller.settings)
@@ -202,7 +203,6 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                       _filePath = null;
                       _fileOfTask = task?.id;
                     }
-                    final diff = _diffOf(controller);
                     final filePath = _filePath;
                     final Widget main;
                     if (controller == null) {
@@ -226,35 +226,56 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                               overlays: const (plan: true, subagents: true),
                             ),
                           ),
-                          if (!keyboardUp) _panel(context, room, task),
+                          if (!keyboardUp)
+                            ListenableBuilder(
+                              listenable: task.controller.workspaceChanges,
+                              builder: (context, _) =>
+                                  _panel(context, room, task),
+                            ),
                         ],
                       );
                     }
                     return Stack(
                       children: [
                         Positioned.fill(child: main),
-                        if (filePath case final path?)
+                        if (controller != null)
                           Positioned.fill(
-                            child: FileView(
-                              key: ValueKey('file-$path'),
-                              folder: _workbench.folderOf(task!),
-                              path: path,
-                              files: _workbench.files,
-                              change: _changed(controller, path),
-                              onOpenChange: () =>
-                                  setState(() => _diffPath = path),
-                              onClose: () => setState(() => _filePath = null),
-                            ),
-                          ),
-                        if (diff != null)
-                          Positioned.fill(
-                            child: ColoredBox(
-                              color: editorColor(context),
-                              child: FileDiffView(
-                                key: ValueKey(diff.path),
-                                file: diff,
-                                onClose: () => setState(() => _diffPath = null),
-                              ),
+                            child: ListenableBuilder(
+                              listenable: controller.workspaceChanges,
+                              builder: (context, _) {
+                                final diff = _diffOf(controller);
+                                return Stack(
+                                  children: [
+                                    if (filePath case final path?)
+                                      Positioned.fill(
+                                        child: FileView(
+                                          key: ValueKey('file-$path'),
+                                          folder: _workbench.folderOf(task!),
+                                          path: path,
+                                          files: _workbench.files,
+                                          change: _changed(controller, path),
+                                          onOpenChange: () =>
+                                              setState(() => _diffPath = path),
+                                          onClose: () =>
+                                              setState(() => _filePath = null),
+                                        ),
+                                      ),
+                                    if (diff != null)
+                                      Positioned.fill(
+                                        child: ColoredBox(
+                                          color: editorColor(context),
+                                          child: FileDiffView(
+                                            key: ValueKey(diff.path),
+                                            file: diff,
+                                            onClose: () => setState(
+                                              () => _diffPath = null,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                           ),
                       ],
@@ -413,13 +434,41 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
 
   Widget _drawer(
     BuildContext context,
-    MiniApp agent,
+    MiniApp? agent,
     TaskEntry? task,
     AppStrings s,
   ) {
     final actions = widget.actions;
-    final sameAgent = task?.controller.app.id == agent.id;
+    final sameAgent = task?.controller.app.id == agent?.id;
     void close() => Navigator.of(context).pop();
+    if (agent == null) {
+      return SafeArea(
+        child: AllAgentsSidebar(
+          agents: _workbench.agents,
+          tasks: _workbench.registry.tasks,
+          activeTaskId: task?.id,
+          onOpenTask: (entry) {
+            close();
+            actions.openTask(entry);
+          },
+          onSelectAgent: (selected) {
+            close();
+            _workbench.showInSidebar(selected);
+            final open = _workbench.tasksOf(selected);
+            if (open.isEmpty) {
+              unawaited(actions.newTask(selected));
+            } else {
+              actions.openTask(open.first);
+            }
+          },
+          onNewTask: () {
+            close();
+            final target = _workbench.newTaskAgent;
+            if (target != null) unawaited(actions.newTask(target));
+          },
+        ),
+      );
+    }
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -549,8 +598,8 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
                 child: FilledButton.tonalIcon(
                   onPressed: () {
                     Navigator.of(context).pop();
-                    final agent = workbench.sidebarAgent;
-                    if (agent != null) unawaited(actions.newTask(agent));
+                    final target = workbench.newTaskAgent;
+                    if (target != null) unawaited(actions.newTask(target));
                   },
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: Text(s.t('sidebar.newTask')),

@@ -11,6 +11,7 @@ import '../../ui/adaptive_layout.dart';
 import '../../ui/app_widgets.dart';
 import '../agent_avatar.dart';
 import '../chrome/activity_bar.dart';
+import '../chrome/all_agents_sidebar.dart';
 import '../chrome/commands.dart' show tabTitle, altKeyName;
 import '../chrome/sidebar.dart';
 import '../chrome/status_bar.dart';
@@ -24,6 +25,7 @@ import '../panes/plan_pane.dart';
 import '../panes/settings_pane.dart';
 import '../panes/subagents_pane.dart';
 import '../panes/usage_pane.dart';
+import '../task_controller.dart';
 import '../task_registry.dart';
 import '../views/file_change_view.dart';
 import '../views/file_view.dart';
@@ -86,7 +88,6 @@ class WideWorkbenchShell extends StatelessWidget {
     final current = w.currentTab(size);
     final task = w.currentTask(size);
     final controller = task?.controller;
-    final snapshot = controller?.workspaceSnapshot;
     final sameAgent = controller != null && controller.app.id == agent?.id;
 
     // Beside two conversations the plan bar gives way in a narrower window.
@@ -107,7 +108,9 @@ class WideWorkbenchShell extends StatelessWidget {
     final sidebarFits =
         room - edge - WorkbenchLayout.sidebarMin - forAux >= stageMin;
     final sidebarOpen =
-        layout.sidebarOpen && sidebarFits && (filesInSidebar || agent != null);
+        layout.sidebarOpen &&
+        sidebarFits &&
+        (filesInSidebar || agent != null || w.showsAllAgents);
     final sidebarMax = math.min(
       WorkbenchLayout.sidebarMax,
       room - edge - forAux - stageMin,
@@ -152,6 +155,7 @@ class WideWorkbenchShell extends StatelessWidget {
           TaskEntry() => TabItem(
             id: tab.id,
             title: tab.title,
+            leading: AgentAvatar(agent: tab.controller.app, size: 18),
             icon: Icons.chat_bubble_outline_rounded,
             state: tabStateOf(tab.controller),
             detail: '${tab.controller.app.name} · ${tab.title}',
@@ -178,8 +182,6 @@ class WideWorkbenchShell extends StatelessWidget {
     final other = {w.activeTab?.id, beside?.id}..remove(current?.id);
     final shownBeside = other.firstOrNull;
 
-    final usage = controller?.usage;
-
     return ColoredBox(
       color: editorColor(context),
       child: Row(
@@ -189,6 +191,10 @@ class WideWorkbenchShell extends StatelessWidget {
             selectedId: agent?.id ?? '',
             onSelected: _pickAgent,
             onHome: actions.goHome,
+            allSelected: w.showsAllAgents,
+            onShowAll: w.showAllInSidebar,
+            totalOpen: w.registry.tasks.length,
+            totalWaiting: w.waiting,
             filesSelected: filesInSidebar,
             onFiles: w.showFilesInSidebar,
             waiting: {
@@ -205,7 +211,18 @@ class WideWorkbenchShell extends StatelessWidget {
                 child: filesInSidebar
                     ? _filesSidebar(context, task, size)
                     : agent == null
-                    ? const SizedBox.shrink()
+                    ? AllAgentsSidebar(
+                        agents: w.agents,
+                        tasks: w.registry.tasks,
+                        activeTaskId: task?.id,
+                        onOpenTask: actions.openTask,
+                        onSelectAgent: _pickAgent,
+                        onNewTask: () {
+                          final target = w.newTaskAgent;
+                          if (target != null)
+                            unawaited(actions.newTask(target));
+                        },
+                      )
                     : WorkbenchSidebar(
                         agent: agent,
                         openTasks: w.tasksOf(agent),
@@ -301,9 +318,9 @@ class WideWorkbenchShell extends StatelessWidget {
                       _StripButton(
                         icon: Icons.add_rounded,
                         tooltip: s.t('sidebar.newTask'),
-                        onPressed: agent == null
+                        onPressed: w.newTaskAgent == null
                             ? null
-                            : () => unawaited(actions.newTask(agent)),
+                            : () => unawaited(actions.newTask(w.newTaskAgent!)),
                       ),
                       _StripButton(
                         icon: Icons.view_sidebar_outlined,
@@ -404,68 +421,7 @@ class WideWorkbenchShell extends StatelessWidget {
                               ),
                               SizedBox(
                                 height: bottomHeight,
-                                child: PanelFrame(
-                                  top: true,
-                                  header: _PanelHeader(
-                                    tabs: [
-                                      PanelTab(
-                                        id: 'output',
-                                        label: s.t('workbench.output'),
-                                        icon: Icons.terminal_rounded,
-                                        count:
-                                            controller?.operations.length ?? 0,
-                                      ),
-                                      PanelTab(
-                                        id: 'changes',
-                                        label: s.t('workspace.changes'),
-                                        icon: Icons.difference_outlined,
-                                        count: snapshot?.files.length ?? 0,
-                                      ),
-                                      PanelTab(
-                                        id: 'subagents',
-                                        label: s.t('subagent.list'),
-                                        icon: Icons.groups_outlined,
-                                        count:
-                                            controller
-                                                ?.subagents
-                                                .items
-                                                .length ??
-                                            0,
-                                      ),
-                                    ],
-                                    selectedId: layout.bottomPane,
-                                    onSelected: (id) => w.setLayout(
-                                      (current) =>
-                                          current.copyWith(bottomPane: id),
-                                    ),
-                                    onClose: () => w.setLayout(
-                                      (current) =>
-                                          current.copyWith(bottomOpen: false),
-                                    ),
-                                  ),
-                                  child: switch (layout.bottomPane) {
-                                    'changes' => ChangesPane(
-                                      files:
-                                          snapshot?.files ??
-                                          const <WorkspaceFileChange>[],
-                                      onOpenFile: task == null
-                                          ? null
-                                          : (file) => w.openDiff(task, file),
-                                    ),
-                                    'subagents' => SubagentsPane(
-                                      subagents:
-                                          controller?.subagents.items ??
-                                          const [],
-                                      focusedId: controller?.focusedSubagentId,
-                                      focusRevision:
-                                          controller?.focusRevision ?? 0,
-                                    ),
-                                    _ => OutputPane(
-                                      operations:
-                                          controller?.operations ?? const [],
-                                    ),
-                                  },
-                                ),
+                                child: _bottomPanel(context, task, layout),
                               ),
                             ],
                           ],
@@ -489,91 +445,231 @@ class WideWorkbenchShell extends StatelessWidget {
                         ),
                         SizedBox(
                           width: auxWidth,
-                          child: PanelFrame(
-                            left: true,
-                            header: _PanelHeader(
-                              tabs: [
-                                PanelTab(
-                                  id: 'plan',
-                                  label: s.t('workspace.plan'),
-                                  icon: Icons.route_outlined,
-                                  count: snapshot?.plan.length ?? 0,
-                                ),
-                                PanelTab(
-                                  id: 'usage',
-                                  label: s.t('usage.title'),
-                                  icon: Icons.data_usage_rounded,
-                                  count: 0,
-                                ),
-                                PanelTab(
-                                  id: 'subagents',
-                                  label: s.t('subagent.list'),
-                                  icon: Icons.groups_outlined,
-                                  count:
-                                      controller?.subagents.items.length ?? 0,
-                                ),
-                              ],
-                              selectedId: layout.auxPane,
-                              onSelected: (id) => w.setLayout(
-                                (current) => current.copyWith(auxPane: id),
-                              ),
-                              onClose: () => w.setLayout(
-                                (current) => current.copyWith(auxOpen: false),
-                              ),
-                              // Beside the tabs, not one of them: four named
-                              // tabs would not fit the bar.
-                              settingsShown: layout.auxPane == 'model',
-                              onSettings: () => w.setLayout(
-                                (current) => current.copyWith(
-                                  auxOpen: true,
-                                  auxPane: 'model',
-                                ),
-                              ),
-                            ),
-                            child: switch (layout.auxPane) {
-                              'model' =>
-                                controller == null
-                                    ? const SizedBox.shrink()
-                                    : SettingsPane(controller: controller),
-                              'usage' =>
-                                controller == null
-                                    ? const SizedBox.shrink()
-                                    : UsagePane(controller: controller),
-                              'subagents' => SubagentsPane(
-                                subagents:
-                                    controller?.subagents.items ?? const [],
-                                focusedId: controller?.focusedSubagentId,
-                                focusRevision: controller?.focusRevision ?? 0,
-                              ),
-                              _ => PlanPane(plan: snapshot?.plan ?? const []),
-                            },
-                          ),
+                          child: _auxiliaryPanel(context, task, layout),
                         ),
                       ],
                     ],
                   ),
                 ),
-                if (controller != null)
-                  WorkbenchStatusBar(
-                    state: tabStateOf(controller),
-                    agentName: controller.app.name,
-                    workspace: taskLocation(controller),
-                    model: modelLabel(controller.settings),
-                    contextLeft: usage == null || usage.size <= 0
-                        ? null
-                        : (usage.size - usage.used).clamp(0, usage.size),
-                    waiting: w.waiting,
-                    onUsage: actions.showUsage,
-                    onModel: task != null && hasSettings(controller.settings)
-                        ? () => actions.showSettings(task)
-                        : null,
-                    onWaiting: actions.showWaiting,
-                  ),
+                if (controller != null) _statusBar(context, task!, controller),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _statusBar(
+    BuildContext context,
+    TaskEntry task,
+    TaskController controller,
+  ) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final usage = controller.usage;
+      return WorkbenchStatusBar(
+        state: tabStateOf(controller),
+        agentName: controller.app.name,
+        workspace: taskLocation(controller),
+        model: modelLabel(controller.settings),
+        contextLeft: usage == null || usage.size <= 0
+            ? null
+            : (usage.size - usage.used).clamp(0, usage.size),
+        waiting: workbench.waiting,
+        onUsage: actions.showUsage,
+        onModel: hasSettings(controller.settings)
+            ? () => actions.showSettings(task)
+            : null,
+        onWaiting: actions.showWaiting,
+      );
+    },
+  );
+
+  Widget _bottomPanel(
+    BuildContext context,
+    TaskEntry? task,
+    WorkbenchLayout layout,
+  ) {
+    final controller = task?.controller;
+    if (controller == null) {
+      return PanelFrame(
+        top: true,
+        header: _PanelHeader(
+          tabs: [
+            PanelTab(
+              id: 'output',
+              label: AppStrings.current.t('workbench.output'),
+              icon: Icons.terminal_rounded,
+            ),
+            PanelTab(
+              id: 'changes',
+              label: AppStrings.current.t('workspace.changes'),
+              icon: Icons.difference_outlined,
+            ),
+            PanelTab(
+              id: 'subagents',
+              label: AppStrings.current.t('subagent.list'),
+              icon: Icons.groups_outlined,
+            ),
+          ],
+          selectedId: layout.bottomPane,
+          onSelected: (id) => workbench.setLayout(
+            (current) => current.copyWith(bottomPane: id),
+          ),
+          onClose: () => workbench.setLayout(
+            (current) => current.copyWith(bottomOpen: false),
+          ),
+        ),
+        child: const SizedBox.shrink(),
+      );
+    }
+    final TaskEntry currentTask = task!;
+    return ListenableBuilder(
+      listenable: controller.workspaceChanges,
+      builder: (context, _) {
+        final snapshot = controller.workspaceSnapshot;
+        return PanelFrame(
+          top: true,
+          header: _PanelHeader(
+            tabs: [
+              PanelTab(
+                id: 'output',
+                label: AppStrings.current.t('workbench.output'),
+                icon: Icons.terminal_rounded,
+                count: controller.operations.length,
+              ),
+              PanelTab(
+                id: 'changes',
+                label: AppStrings.current.t('workspace.changes'),
+                icon: Icons.difference_outlined,
+                count: snapshot.files.length,
+              ),
+              PanelTab(
+                id: 'subagents',
+                label: AppStrings.current.t('subagent.list'),
+                icon: Icons.groups_outlined,
+                count: controller.subagents.items.length,
+              ),
+            ],
+            selectedId: layout.bottomPane,
+            onSelected: (id) => workbench.setLayout(
+              (current) => current.copyWith(bottomPane: id),
+            ),
+            onClose: () => workbench.setLayout(
+              (current) => current.copyWith(bottomOpen: false),
+            ),
+          ),
+          child: switch (layout.bottomPane) {
+            'changes' => ChangesPane(
+              files: snapshot.files,
+              onOpenFile: (file) => workbench.openDiff(currentTask, file),
+            ),
+            'subagents' => SubagentsPane(
+              subagents: controller.subagents.items,
+              focusedId: controller.focusedSubagentId,
+              focusRevision: controller.focusRevision,
+            ),
+            _ => OutputPane(operations: controller.operations),
+          },
+        );
+      },
+    );
+  }
+
+  Widget _auxiliaryPanel(
+    BuildContext context,
+    TaskEntry? task,
+    WorkbenchLayout layout,
+  ) {
+    final controller = task?.controller;
+    if (controller == null) {
+      return PanelFrame(
+        left: true,
+        header: _PanelHeader(
+          tabs: [
+            PanelTab(
+              id: 'plan',
+              label: AppStrings.current.t('workspace.plan'),
+              icon: Icons.route_outlined,
+            ),
+            PanelTab(
+              id: 'usage',
+              label: AppStrings.current.t('usage.title'),
+              icon: Icons.data_usage_rounded,
+            ),
+            PanelTab(
+              id: 'subagents',
+              label: AppStrings.current.t('subagent.list'),
+              icon: Icons.groups_outlined,
+            ),
+          ],
+          selectedId: layout.auxPane,
+          onSelected: (id) =>
+              workbench.setLayout((current) => current.copyWith(auxPane: id)),
+          onClose: () => workbench.setLayout(
+            (current) => current.copyWith(auxOpen: false),
+          ),
+          settingsShown: layout.auxPane == 'model',
+          onSettings: () => workbench.setLayout(
+            (current) => current.copyWith(auxOpen: true, auxPane: 'model'),
+          ),
+        ),
+        child: const SizedBox.shrink(),
+      );
+    }
+    final listenable = layout.auxPane == 'usage' || layout.auxPane == 'model'
+        ? controller
+        : controller.workspaceChanges;
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final snapshot = controller.workspaceSnapshot;
+        return PanelFrame(
+          left: true,
+          header: _PanelHeader(
+            tabs: [
+              PanelTab(
+                id: 'plan',
+                label: AppStrings.current.t('workspace.plan'),
+                icon: Icons.route_outlined,
+                count: snapshot.plan.length,
+              ),
+              PanelTab(
+                id: 'usage',
+                label: AppStrings.current.t('usage.title'),
+                icon: Icons.data_usage_rounded,
+              ),
+              PanelTab(
+                id: 'subagents',
+                label: AppStrings.current.t('subagent.list'),
+                icon: Icons.groups_outlined,
+                count: controller.subagents.items.length,
+              ),
+            ],
+            selectedId: layout.auxPane,
+            onSelected: (id) =>
+                workbench.setLayout((current) => current.copyWith(auxPane: id)),
+            onClose: () => workbench.setLayout(
+              (current) => current.copyWith(auxOpen: false),
+            ),
+            settingsShown: layout.auxPane == 'model',
+            onSettings: () => workbench.setLayout(
+              (current) => current.copyWith(auxOpen: true, auxPane: 'model'),
+            ),
+          ),
+          child: switch (layout.auxPane) {
+            'model' => SettingsPane(controller: controller),
+            'usage' => UsagePane(controller: controller),
+            'subagents' => SubagentsPane(
+              subagents: controller.subagents.items,
+              focusedId: controller.focusedSubagentId,
+              focusRevision: controller.focusRevision,
+            ),
+            _ => PlanPane(plan: snapshot.plan),
+          },
+        );
+      },
     );
   }
 
@@ -661,12 +757,8 @@ class WideWorkbenchShell extends StatelessWidget {
     required bool bottomOpen,
   }) {
     final w = workbench;
-    final agent = w.sidebarAgent;
     return switch (w.activeTab) {
-      DiffTab change => ColoredBox(
-        color: editorColor(context),
-        child: FileDiffView(file: w.fileOf(change)),
-      ),
+      DiffTab change => _diff(context, change),
       FileTab file => _file(file),
       TaskEntry task => _conversation(
         context,
@@ -677,9 +769,9 @@ class WideWorkbenchShell extends StatelessWidget {
       ),
       null => WorkbenchEmpty(
         agents: w.agents,
-        onNewTask: agent == null
+        onNewTask: w.newTaskAgent == null
             ? () {}
-            : () => unawaited(actions.newTask(agent)),
+            : () => unawaited(actions.newTask(w.newTaskAgent!)),
         onAgent: (app) => unawaited(actions.newTask(app)),
       ),
     };
@@ -713,10 +805,7 @@ class WideWorkbenchShell extends StatelessWidget {
       onSwap: w.swapSplit,
       onClose: w.closeSplit,
       child: switch (tab) {
-        DiffTab() => ColoredBox(
-          color: editorColor(context),
-          child: FileDiffView(file: w.fileOf(tab)),
-        ),
+        DiffTab() => _diff(context, tab),
         FileTab() => _file(tab),
         TaskEntry() => _conversation(
           context,
@@ -730,24 +819,47 @@ class WideWorkbenchShell extends StatelessWidget {
     );
   }
 
+  Widget _diff(BuildContext context, DiffTab tab) {
+    final task = workbench.registry.byId(tab.taskId);
+    if (task == null) {
+      return ColoredBox(
+        color: editorColor(context),
+        child: FileDiffView(file: tab.file),
+      );
+    }
+    return ListenableBuilder(
+      listenable: task.controller.workspaceChanges,
+      builder: (context, _) => ColoredBox(
+        color: editorColor(context),
+        child: FileDiffView(file: workbench.fileOf(tab)),
+      ),
+    );
+  }
+
   /// The file [tab] shows as it is on disk. When the task changed it, the
   /// change is a step away.
   Widget _file(FileTab tab) {
     final w = workbench;
     final task = w.registry.byId(tab.taskId);
-    WorkspaceFileChange? latest;
-    for (final file in task?.controller.workspaceSnapshot.files ?? []) {
-      if (file.path == tab.path) latest = file;
+    if (task == null) {
+      return FileView(folder: null, path: tab.path, files: w.files);
     }
-    final change = latest;
-    return FileView(
-      folder: task == null ? null : w.folderOf(task),
-      path: tab.path,
-      files: w.files,
-      change: change,
-      onOpenChange: task == null || change == null
-          ? null
-          : () => w.openDiff(task, change),
+    return ListenableBuilder(
+      listenable: task.controller.workspaceChanges,
+      builder: (context, _) {
+        WorkspaceFileChange? latest;
+        for (final file in task.controller.workspaceSnapshot.files) {
+          if (file.path == tab.path) latest = file;
+        }
+        final change = latest;
+        return FileView(
+          folder: w.folderOf(task),
+          path: tab.path,
+          files: w.files,
+          change: change,
+          onOpenChange: change == null ? null : () => w.openDiff(task, change),
+        );
+      },
     );
   }
 
@@ -759,7 +871,6 @@ class WideWorkbenchShell extends StatelessWidget {
     final theme = Theme.of(context);
     final s = AppStrings.current;
     final folder = task == null ? null : w.folderOf(task);
-    final changed = task?.controller.workspaceSnapshot.files ?? const [];
     final besideShown = w.splitShown(size);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -812,31 +923,40 @@ class WideWorkbenchShell extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: FilesPane(
-            files: w.files,
-            folder: folder,
-            changed: {for (final file in changed) file.path: file},
-            onOpenChange: task == null
-                ? null
-                : (path) => w.openDiff(
-                    task,
-                    changed.firstWhere((file) => file.path == path),
-                  ),
-            activePath: switch (w.activeTab) {
-              final FileTab file => file.path,
-              _ => null,
-            },
-            // A file is new to the tabs: it can always go beside the one in
-            // front where two fit.
-            canBeside: useSideBySide(size),
-            onOpenFile: (path, {beside = false}) {
-              if (task == null) return;
-              // Asked for from the pane beside: it shows where it was asked.
-              final inBeside =
-                  besideShown && w.currentTab(size)?.id == w.splitTab?.id;
-              w.openFile(task, path, beside: beside || inBeside);
-            },
-          ),
+          child: task == null
+              ? FilesPane(
+                  files: w.files,
+                  folder: null,
+                  changed: const {},
+                  canBeside: useSideBySide(size),
+                  onOpenFile: (path, {beside = false}) {},
+                )
+              : ListenableBuilder(
+                  listenable: task.controller.workspaceChanges,
+                  builder: (context, _) {
+                    final changed = task.controller.workspaceSnapshot.files;
+                    return FilesPane(
+                      files: w.files,
+                      folder: folder,
+                      changed: {for (final file in changed) file.path: file},
+                      onOpenChange: (path) => w.openDiff(
+                        task,
+                        changed.firstWhere((file) => file.path == path),
+                      ),
+                      activePath: switch (w.activeTab) {
+                        final FileTab file => file.path,
+                        _ => null,
+                      },
+                      canBeside: useSideBySide(size),
+                      onOpenFile: (path, {beside = false}) {
+                        final inBeside =
+                            besideShown &&
+                            w.currentTab(size)?.id == w.splitTab?.id;
+                        w.openFile(task, path, beside: beside || inBeside);
+                      },
+                    );
+                  },
+                ),
         ),
       ],
     );

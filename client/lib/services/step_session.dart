@@ -296,7 +296,7 @@ class StepSession implements AgentSession {
   /// Replays the persisted turns of a resumed StepCode task. Call this after
   /// subscribing to [events]; history is best effort and never fails the live
   /// session.
-  Future<void> loadHistory({int limit = 120}) async {
+  Future<void> loadHistory({int limit = 500}) async {
     if (_disposed) return;
     try {
       final response = await _sendRequest('session.messages', {'limit': limit});

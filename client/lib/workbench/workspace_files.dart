@@ -86,12 +86,15 @@ class WorkspaceFilesStore extends ChangeNotifier {
   }
 
   /// Reads the folders of [folder] again: those that stand open, and those
-  /// that were refused last time. The text of files stays as it was read.
+  /// that were refused last time. Cached file text is dropped as well, so an
+  /// open file reloads after the agent changes the workspace.
   Future<void> refresh(WorkspaceFolder folder) {
     final state = _folders[folder];
     final paths = <String>{...?state?.entries.keys, ...?state?.problems.keys};
     state?.entries.clear();
     state?.problems.clear();
+    state?.texts.clear();
+    state?.textProblems.clear();
     _notify();
     return Future.wait([
       if (paths.isEmpty || state == null) _list(folder, ''),

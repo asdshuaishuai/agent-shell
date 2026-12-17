@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../services/acp_session.dart';
-import '../../ui/app_theme.dart';
+import '../../ui/design_tokens.dart';
 import '../task_controller.dart';
 import 'task_settings_view.dart';
 
@@ -54,6 +54,7 @@ class TaskComposer extends StatelessWidget {
 
   Widget _build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final ready = controller.session != null;
     return Center(
       child: ConstrainedBox(
@@ -63,20 +64,18 @@ class TaskComposer extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
             decoration: BoxDecoration(
-              color: theme.brightness == Brightness.dark
-                  ? const Color(0xFF171D2B).withValues(alpha: 0.96)
-                  : theme.colorScheme.surface.withValues(alpha: 0.96),
-              borderRadius: BorderRadius.circular(24),
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AppRadii.panel),
               border: Border.all(
-                color: theme.colorScheme.outline.withValues(alpha: 0.75),
+                color: theme.colorScheme.outline.withValues(alpha: 0.6),
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.3 : 0.06,
+                    alpha: theme.brightness == Brightness.dark ? 0.16 : 0.04,
                   ),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -122,18 +121,8 @@ class TaskComposer extends StatelessWidget {
                           child: ClipOval(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                gradient: sendEnabled
-                                    ? const LinearGradient(
-                                        colors: [
-                                          AppColors.violet,
-                                          AppColors.cyan,
-                                        ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      )
-                                    : null,
                                 color: sendEnabled
-                                    ? null
+                                    ? scheme.primary
                                     : theme.colorScheme.surfaceContainerHighest,
                                 shape: BoxShape.circle,
                               ),
@@ -148,7 +137,7 @@ class TaskComposer extends StatelessWidget {
                                       Icons.arrow_upward_rounded,
                                       size: 20,
                                       color: sendEnabled
-                                          ? Colors.white
+                                          ? scheme.onPrimary
                                           : theme.colorScheme.onSurface
                                                 .withValues(alpha: 0.35),
                                     ),

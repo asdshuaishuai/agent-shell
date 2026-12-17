@@ -109,6 +109,11 @@ class _ConversationViewState extends State<ConversationView> {
   bool _hasNewBelow = false;
   int _scrollGeneration = 0;
   bool _scrollScheduled = false;
+  final Map<
+    ChatItem,
+    ({int revision, bool wide, bool streaming, Widget widget})
+  >
+  _itemCache = {};
 
   /// A scroll to the end is on its way. Until it lands the transcript counts
   /// as at its end, though it is not there yet, so that it is left there.
@@ -141,6 +146,11 @@ class _ConversationViewState extends State<ConversationView> {
         ..onScrollToBottom = _scrollToBottom
         ..addListener(_onTaskChanged);
     }
+    if (oldWidget.controller != _task ||
+        oldWidget.wide != widget.wide ||
+        oldWidget.highlighter != widget.highlighter) {
+      _itemCache.clear();
+    }
   }
 
   @override
@@ -149,6 +159,7 @@ class _ConversationViewState extends State<ConversationView> {
       ..onScrollToBottom = null
       ..removeListener(_onTaskChanged);
     _scroll.dispose();
+    _itemCache.clear();
     super.dispose();
   }
 
@@ -419,15 +430,44 @@ class _ConversationViewState extends State<ConversationView> {
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       itemCount: visible.length,
-                      itemBuilder: (context, index) => ChatItemView(
-                        // No key: an entry is updated in place, and the list
-                        // only ever loses whole turns from its top.
-                        item: visible[index],
-                        controller: _task,
-                        highlighter: widget.highlighter,
-                        wide: wide,
-                        onOpenDiff: widget.onOpenDiff,
-                      ),
+                      itemBuilder: (context, index) {
+                        final item = visible[index];
+                        final streaming =
+                            _task.streaming &&
+                            index == visible.length - 1 &&
+                            item.kind == ChatItemKind.agent;
+                        final cached = _itemCache[item];
+                        if (cached != null &&
+                            cached.revision == item.revision &&
+                            cached.wide == wide &&
+                            cached.streaming == streaming) {
+                          return cached.widget;
+                        }
+                        final rendered = RepaintBoundary(
+                          child: ChatItemView(
+                            key: ObjectKey(item),
+                            item: item,
+                            controller: _task,
+                            highlighter: widget.highlighter,
+                            wide: wide,
+                            streaming: streaming,
+                            onOpenDiff: widget.onOpenDiff,
+                          ),
+                        );
+                        _itemCache[item] = (
+                          revision: item.revision,
+                          wide: wide,
+                          streaming: streaming,
+                          widget: rendered,
+                        );
+                        if (_itemCache.length > 600) {
+                          final present = visible.toSet();
+                          _itemCache.removeWhere(
+                            (key, value) => !present.contains(key),
+                          );
+                        }
+                        return rendered;
+                      },
                     );
                   },
                 ),
@@ -436,6 +476,13 @@ class _ConversationViewState extends State<ConversationView> {
           ),
         ),
         if (!hasContent) Positioned.fill(child: _emptyConversation()),
+        if (_task.loadingHistory)
+          Positioned(
+            top: 8,
+            left: 18,
+            right: 18,
+            child: Center(child: _historyLoading()),
+          ),
         if (showPlan) Positioned.fill(child: PlanFloatingList(plan: plan)),
         if (showRail)
           Positioned(
@@ -450,6 +497,33 @@ class _ConversationViewState extends State<ConversationView> {
           ),
         Positioned(right: 16, bottom: 12, child: _jumpToLatestButton()),
       ],
+    );
+  }
+
+  Widget _historyLoading() {
+    final theme = Theme.of(context);
+    return Material(
+      elevation: 2,
+      borderRadius: BorderRadius.circular(99),
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(strokeWidth: 1.6),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              AppStrings.current.t('acp.loadingHistory'),
+              style: theme.textTheme.labelSmall,
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -164,6 +164,7 @@ void main() {
 
   /// What the agent says its session may be set to.
   late NewSessionResponse opening;
+  late Future<void> Function()? beforeNewSessionReply;
   late FakeAcpAgent agent;
   late AcpSession session;
   late List<AcpEvent> events;
@@ -173,9 +174,11 @@ void main() {
     secureStoreForTesting = MemorySecureStore();
     BridgeCredentials.debugTokenFile = '/nonexistent/bridge-token';
     opening = NewSessionResponse(sessionId: 's-1');
+    beforeNewSessionReply = null;
     AcpSession.debugStreamFactory = (spec, target) {
       final (made, stream) = FakeAcpAgent.pair();
       made.opening = opening;
+      made.beforeNewSessionReply = () async => beforeNewSessionReply?.call();
       agent = made;
       return stream;
     };
@@ -195,6 +198,62 @@ void main() {
     events = [];
     session.events.listen(events.add);
   }
+
+  test('an existing session target stays on the bridge resume path', () async {
+    const resumeApp = MiniApp(
+      id: 'claude',
+      name: 'Claude Code',
+      kind: MiniAppKind.acp,
+      accentHex: '#D97757',
+      acp: AcpSpec(
+        transport: AcpTransportKind.claude,
+        target: 'ws://127.0.0.1:8799/claude?cwd=%2Fw&session=s-1',
+      ),
+    );
+    AcpSpec? seen;
+    AcpSession.debugStreamFactory = (spec, target) {
+      seen = spec;
+      final (made, stream) = FakeAcpAgent.pair();
+      agent = made;
+      return stream;
+    };
+
+    session = await AcpSession.connect(resumeApp, preferLocal: true);
+
+    expect(seen?.transport, AcpTransportKind.claude);
+    expect(seen?.target, contains('session=s-1'));
+  });
+
+  test(
+    'history replayed while opening is buffered for the first subscriber',
+    () async {
+      beforeNewSessionReply = () async {
+        await agent.connection.sessionUpdate(
+          SessionNotification(
+            sessionId: 's-1',
+            update: UserMessageChunkSessionUpdate(
+              content: TextContentBlock(type: 'text', text: 'old prompt'),
+            ),
+          ),
+        );
+        await agent.connection.sessionUpdate(
+          SessionNotification(
+            sessionId: 's-1',
+            update: AgentMessageChunkSessionUpdate(
+              content: TextContentBlock(type: 'text', text: 'old reply'),
+            ),
+          ),
+        );
+      };
+
+      session = await AcpSession.connect(app);
+      final early = session.takeEarlyEvents();
+
+      expect(early.whereType<AcpUserText>().single.text, 'old prompt');
+      expect(early.whereType<AcpTextChunk>().single.text, 'old reply');
+      expect(session.takeEarlyEvents(), isEmpty);
+    },
+  );
 
   test(
     'what the agent says its session may be set to is what is offered',

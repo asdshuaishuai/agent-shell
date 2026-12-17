@@ -246,15 +246,15 @@ void main() {
       expect(find.text('One line.'), findsOneWidget);
       expect(fileTab('README.md'), findsOneWidget);
 
-      // Reading the tree again is the sidebar's way. The file's text is
-      // asked for again only from the file itself.
+      // Refreshing the tree also invalidates cached file text, so the open
+      // file reloads once. Refreshing from the file itself reads it again.
       var reads = asked.where((ask) => ask.startsWith('read:')).length;
       await tester.tap(
         find.byTooltip(AppStrings.current.t('workbench.filesRefresh')).first,
       );
       await settle(tester);
       expect(asked.where((ask) => ask.startsWith('list:')).length, 2);
-      expect(asked.where((ask) => ask.startsWith('read:')).length, reads);
+      expect(asked.where((ask) => ask.startsWith('read:')).length, reads + 1);
 
       await tester.tap(
         find.descendant(
@@ -266,7 +266,7 @@ void main() {
       );
       await settle(tester);
       reads = asked.where((ask) => ask.startsWith('read:')).length;
-      expect(reads, 2);
+      expect(reads, 3);
     },
   );
 

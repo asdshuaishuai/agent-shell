@@ -65,6 +65,8 @@ typedef TaskSummary = ({
   bool waiting,
   bool suspended,
   bool failed,
+  bool hasSettings,
+  String taskKey,
 });
 
 /// Every task the workbench has open, and which one is in front.
@@ -269,13 +271,20 @@ class TaskRegistry extends ChangeNotifier {
   }
 
   /// The task's badges, for the tab and the status bar.
-  TaskSummary summaryOf(TaskController controller) => (
-    connecting: controller.connecting,
-    busy: controller.busy,
-    waiting: controller.pendingApprovals.isNotEmpty,
-    suspended: controller.suspended,
-    failed: controller.error != null,
-  );
+  TaskSummary summaryOf(TaskController controller) {
+    final selection = controller.selection;
+    return (
+      connecting: controller.connecting,
+      busy: controller.busy,
+      waiting: controller.pendingApprovals.isNotEmpty,
+      suspended: controller.suspended,
+      failed: controller.error != null,
+      hasSettings: controller.settings?.choices.isNotEmpty ?? false,
+      taskKey: selection == null
+          ? ''
+          : '${selection.cwd}|${selection.sessionId}|${selection.taskTitle}',
+    );
+  }
 
   void _listen(TaskEntry entry) {
     late final VoidCallback listener;
@@ -285,10 +294,10 @@ class TaskRegistry extends ChangeNotifier {
       final after = summaryOf(entry.controller);
       _summaries[entry.id] = after;
       // The registry speaks up when a tab, a badge or the status bar has to
-      // change, and at whatever the task in front says: its plan, output and
-      // changes are shown around it. What a task behind says is its own
-      // view's business until it is in front.
-      if (before != after || _activeId == entry.id) notifyListeners();
+      // change. Transcript content is observed by the conversation and the
+      // panels themselves; forwarding every text delta through the registry
+      // rebuilds the whole workbench for each streamed chunk.
+      if (before != after) notifyListeners();
       _syncApprovalActivity();
     };
     _listeners[entry.id] = listener;

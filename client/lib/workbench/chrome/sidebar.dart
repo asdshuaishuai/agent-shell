@@ -172,8 +172,8 @@ class SidebarCaption extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final style = theme.textTheme.labelSmall?.copyWith(
-      color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
-      letterSpacing: 1,
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+      letterSpacing: 0.3,
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 6, 2),

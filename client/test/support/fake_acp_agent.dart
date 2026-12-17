@@ -27,6 +27,10 @@ class FakeAcpAgent extends Agent {
   /// What `session/new` says the session may be set to.
   NewSessionResponse opening = NewSessionResponse(sessionId: 'fake-session');
 
+  /// Runs before the new-session reply, so a test can replay history updates
+  /// while the client is still connecting.
+  Future<void> Function()? beforeNewSessionReply;
+
   /// The options of the session as the agent holds them now. A change is
   /// answered with them, as agents that tell of it do.
   late List<SessionConfigOption> options = opening.configOptions ?? const [];
@@ -54,8 +58,10 @@ class FakeAcpAgent extends Agent {
       );
 
   @override
-  Future<NewSessionResponse> newSession(NewSessionRequest params) async =>
-      opening;
+  Future<NewSessionResponse> newSession(NewSessionRequest params) async {
+    await beforeNewSessionReply?.call();
+    return opening;
+  }
 
   @override
   Future<void> cancel(CancelNotification params) async {}

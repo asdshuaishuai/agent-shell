@@ -116,6 +116,8 @@ class _FileViewState extends State<FileView> {
   String? _source;
   bool? _dark;
   List<List<TextSpan>> _lines = const [];
+  bool _readQueued = false;
+  bool _readAgainQueued = false;
 
   WorkspaceFolder? get _folder => widget.folder;
 
@@ -128,15 +130,30 @@ class _FileViewState extends State<FileView> {
   @override
   void didUpdateWidget(FileView old) {
     super.didUpdateWidget(old);
-    if (old.folder != widget.folder || old.path != widget.path) _ask();
+    if (old.folder != widget.folder || old.path != widget.path) {
+      _ask();
+    } else if (old.change?.oldText != widget.change?.oldText ||
+        old.change?.newText != widget.change?.newText) {
+      _ask(again: true);
+    }
   }
 
-  void _ask() {
-    final folder = _folder;
-    if (folder == null) return;
+  void _ask({bool again = false}) {
+    if (_readQueued) {
+      _readAgainQueued = _readAgainQueued || again;
+      return;
+    }
+    _readQueued = true;
+    _readAgainQueued = again;
     // After this build: the store tells its listeners at once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(widget.files.read(folder, widget.path));
+      _readQueued = false;
+      final again = _readAgainQueued;
+      _readAgainQueued = false;
+      if (!mounted) return;
+      final folder = _folder;
+      if (folder == null) return;
+      unawaited(widget.files.read(folder, widget.path, again: again));
     });
   }
 
@@ -163,7 +180,13 @@ class _FileViewState extends State<FileView> {
         final text = folder == null
             ? null
             : widget.files.textOf(folder, widget.path);
-        if (text != null) _linesOf(context, text);
+        if (text != null) {
+          _linesOf(context, text);
+        } else if (folder != null &&
+            !widget.files.readingText(folder, widget.path) &&
+            widget.files.problemOfText(folder, widget.path) == null) {
+          _ask();
+        }
         // Its own ground, wherever it is shown: over a conversation too.
         return ColoredBox(
           color: editorColor(context),

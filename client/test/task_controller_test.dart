@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:acp_dart/acp_dart.dart';
 import 'package:agent_shell_mvp/l10n/app_strings.dart';
 import 'package:agent_shell_mvp/models/mini_app.dart';
 import 'package:agent_shell_mvp/models/workspace_selection.dart';
@@ -13,6 +14,7 @@ import 'package:agent_shell_mvp/workbench/task_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_acp_agent.dart';
 import 'support/fake_agent_session.dart';
 import 'support/fake_step_socket.dart';
 
@@ -95,6 +97,7 @@ void main() {
 
   tearDown(() async {
     StepSession.debugSocketFactory = null;
+    AcpSession.debugStreamFactory = null;
     secureStoreForTesting = null;
     BridgeCredentials.debugTokenFile = null;
     for (final controller in created.reversed) {
@@ -126,6 +129,127 @@ void main() {
     expect(body().single.kind, ChatItemKind.agent);
     expect(body().single.text, 'Hello');
     expect(changes, greaterThan(before));
+  });
+
+  test('resuming a persisted session is labeled as resumed', () async {
+    await task.connect(
+      selection: const WorkspaceSelection(
+        cwd: '/work/project',
+        workspaceName: 'project',
+        sessionId: 'fake-session',
+      ),
+    );
+
+    expect(
+      task.items.single.text,
+      AppStrings.current.t(
+        'acp.resumedSystem',
+        args: {'session': 'fake-session'},
+      ),
+    );
+  });
+
+  test('ACP history replayed while opening reaches the transcript', () async {
+    late FakeAcpAgent fakeAgent;
+    AcpSession.debugStreamFactory = (spec, target) {
+      final (made, stream) = FakeAcpAgent.pair();
+      made.beforeNewSessionReply = () async {
+        await made.connection.sessionUpdate(
+          SessionNotification(
+            sessionId: 's-1',
+            update: UserMessageChunkSessionUpdate(
+              content: TextContentBlock(type: 'text', text: 'old prompt'),
+            ),
+          ),
+        );
+        await made.connection.sessionUpdate(
+          SessionNotification(
+            sessionId: 's-1',
+            update: AgentMessageChunkSessionUpdate(
+              content: TextContentBlock(type: 'text', text: 'old reply'),
+            ),
+          ),
+        );
+      };
+      fakeAgent = made;
+      return stream;
+    };
+    addTearDown(() => fakeAgent.close());
+    use(TaskController(app: agent()));
+
+    await task.connect(
+      selection: const WorkspaceSelection(
+        cwd: '/work/project',
+        workspaceName: 'project',
+        sessionId: 's-1',
+      ),
+    );
+
+    expect(
+      task.items.where((item) => item.kind == ChatItemKind.user).single.text,
+      'old prompt',
+    );
+    expect(
+      task.items.where((item) => item.kind == ChatItemKind.agent).single.text,
+      'old reply',
+    );
+  });
+
+  test('streamed text does not invalidate workspace panels', () async {
+    await task.connect();
+    final before = task.workspaceChanges.value;
+
+    session.emit(const AcpTextChunk('Hel'));
+    session.emit(const AcpTextChunk('lo'));
+    await settle();
+
+    expect(task.items.last.text, 'Hello');
+    expect(task.workspaceChanges.value, before);
+
+    session.emit(
+      const AcpToolCall(
+        toolCallId: 't1',
+        title: 'Edit',
+        status: 'completed',
+        diffs: [AcpDiff(path: 'a.dart', newText: 'next')],
+      ),
+    );
+    await delivered();
+    expect(task.workspaceChanges.value, greaterThan(before));
+  });
+
+  test('stream and tool updates bump the render revision', () async {
+    await task.connect();
+    session.emit(const AcpTextChunk('a'));
+    await settle();
+    final item = task.items.last;
+    final before = item.revision;
+
+    session.emit(const AcpTextChunk('b'));
+    await settle();
+    expect(item.revision, greaterThan(before));
+
+    session.emit(
+      const AcpToolCall(
+        toolCallId: 't1',
+        title: 'Edit',
+        status: 'inProgress',
+        rawInput: {'path': 'a.dart'},
+      ),
+    );
+    await delivered();
+    final tool = task.items.last;
+    final toolBefore = tool.revision;
+    session.emit(
+      const AcpToolCall(
+        toolCallId: 't1',
+        title: '',
+        status: 'completed',
+        partial: true,
+      ),
+    );
+    await delivered();
+    expect(tool.revision, greaterThan(toolBefore));
   });
 
   test('a thought, a tool call and its outcome keep their order', () async {

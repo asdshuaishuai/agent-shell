@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import '../ui/app_widgets.dart';
+import '../ui/design_tokens.dart';
 import '../workbench/agent_avatar.dart';
 import '../workbench/recent_tasks.dart';
 
@@ -219,7 +220,7 @@ class _ForgetBackground extends StatelessWidget {
       padding: const EdgeInsets.only(right: 24),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadii.card),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

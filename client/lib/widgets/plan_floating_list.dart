@@ -6,6 +6,7 @@ import '../l10n/app_strings.dart';
 import '../services/acp_session.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_widgets.dart';
+import '../ui/design_tokens.dart';
 
 /// Plan list pinned to the top-right of the chat area.
 ///
@@ -145,13 +146,13 @@ class _PlanPanel extends StatelessWidget {
     final progress = plan.isEmpty ? 0.0 : completed / plan.length;
     return Material(
       color: theme.colorScheme.surface,
-      elevation: 14,
-      shadowColor: Colors.black38,
-      borderRadius: BorderRadius.circular(20),
+      elevation: 4,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(AppRadii.panel),
       clipBehavior: Clip.antiAlias,
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppRadii.panel),
           border: Border.all(
             color: theme.colorScheme.outline.withValues(alpha: 0.55),
           ),
