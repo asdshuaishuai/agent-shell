@@ -54,6 +54,9 @@ test("only allow-listed ACP methods reach the agent", () => {
   for (const method of [
     "initialize",
     "authenticate",
+    "auth/login",
+    "auth/logout",
+    "auth/status",
     "session/new",
     "session/load",
     "session/resume",
@@ -64,6 +67,9 @@ test("only allow-listed ACP methods reach the agent", () => {
     "session/set_model",
     "session/set_config_option",
     "session/list",
+    "session/delete",
+    "tool_call/cancel",
+    "terminal/cancel",
   ]) {
     assert.equal(sanitizeClientMessage({ id: 1, method, params: {} }).method, method, method);
   }

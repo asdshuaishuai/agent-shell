@@ -14,6 +14,9 @@ import { readLines } from "./lines.mjs";
 const SAFE_ACP_METHODS = new Set([
   "initialize",
   "authenticate",
+  "auth/login",
+  "auth/logout",
+  "auth/status",
   "session/new",
   "session/load",
   "session/resume",
@@ -24,6 +27,9 @@ const SAFE_ACP_METHODS = new Set([
   "session/set_model",
   "session/set_config_option",
   "session/list",
+  "session/delete",
+  "tool_call/cancel",
+  "terminal/cancel",
 ]);
 
 const STRIPPED_PARAMS = ["mcpServers", "additionalDirectories", "systemPrompt", "env"];
@@ -81,6 +87,8 @@ export class AcpHost {
     this.onMessage = null;
     this.onExit = null;
     this.closed = false;
+    // Negotiated ACP major version, learned from the agent's initialize reply.
+    this.protocolVersion = null;
     // Set once the process is unusable (crashed, failed to spawn, clogged).
     // `closed` alone is not enough: a host that died on its own still has to
     // be reaped, and one that was closed must stop reporting exits.
@@ -136,6 +144,13 @@ export class AcpHost {
 
   #route(message) {
     if (!message || typeof message !== "object") return;
+    if (
+      message.id !== undefined &&
+      message.method === undefined &&
+      typeof message.result?.protocolVersion === "number"
+    ) {
+      this.protocolVersion = message.result.protocolVersion;
+    }
     if (message.id !== undefined && message.method === undefined) {
       const pending = this.pending.get(message.id);
       if (pending) {
@@ -240,21 +255,36 @@ function loadedSessionId(message, resumeSessionId) {
 }
 
 /** Pins the session to the host workspace and applies the ?session= selection. */
-function rewrite(message, { cwd, resumeSessionId, resumeMethod }) {
+function rewrite(message, { cwd, resumeSessionId, resumeMethod, protocolVersion }) {
   const method = message?.method;
   if (method === "session/new") {
     const params = { ...(message.params ?? {}), cwd };
     if (resumeSessionId) {
+      const targetMethod = protocolVersion === 2 ? "session/resume" : resumeMethod;
+      const resumeParams = { ...params, sessionId: resumeSessionId };
+      if (protocolVersion === 2 && message.params?.replayFrom !== undefined) {
+        resumeParams.replayFrom = message.params.replayFrom;
+      } else {
+        delete resumeParams.replayFrom;
+      }
       return {
         ...message,
-        method: resumeMethod,
-        params: { ...params, sessionId: resumeSessionId },
+        method: targetMethod,
+        params: resumeParams,
       };
     }
     return { ...message, params };
   }
   if (method === "session/load" || method === "session/resume") {
-    return { ...message, params: { ...(message.params ?? {}), cwd } };
+    const params = { ...(message.params ?? {}), cwd };
+    if (method === "session/resume" && protocolVersion === 2) {
+      if (message.params?.replayFrom !== undefined) {
+        params.replayFrom = message.params.replayFrom;
+      }
+    } else if (protocolVersion === 1) {
+      delete params.replayFrom;
+    }
+    return { ...message, params };
   }
   return message;
 }
@@ -280,6 +310,7 @@ export function bindAcpPeer(peer, host, options) {
     label = "agent",
     onHostGone,
     onSession,
+    onProtocolVersion,
   } = options;
   if (peer.closed) {
     // The client disconnected while the adapter was resolving its workspace.
@@ -289,6 +320,7 @@ export function bindAcpPeer(peer, host, options) {
     return;
   }
   let resume = resumeSessionId;
+  let protocolVersion = host.protocolVersion ?? null;
   const pendingLoads = new Map();
   const seenSessions = new Set();
   const reportSession = (sessionId) => {
@@ -298,6 +330,16 @@ export function bindAcpPeer(peer, host, options) {
   };
 
   host.onMessage = (message) => {
+    if (
+      message?.id !== undefined &&
+      message.method === undefined &&
+      typeof message.result?.protocolVersion === "number" &&
+      message.result.protocolVersion !== protocolVersion
+    ) {
+      protocolVersion = message.result.protocolVersion;
+      host.protocolVersion = protocolVersion;
+      onProtocolVersion?.(protocolVersion);
+    }
     const sessionId =
       message?.id !== undefined && message.method === undefined
         ? pendingLoads.get(message.id)
@@ -341,7 +383,14 @@ export function bindAcpPeer(peer, host, options) {
     message = sanitized;
     const target = loadedSessionId(message, resume);
     if (target && message.id !== undefined) pendingLoads.set(message.id, target);
-    host.send(rewrite(message, { cwd, resumeSessionId: resume, resumeMethod }));
+    host.send(
+      rewrite(message, {
+        cwd,
+        resumeSessionId: resume,
+        resumeMethod,
+        protocolVersion,
+      }),
+    );
     if (message?.method === "session/new" && resume) resume = null;
   };
   peer.onClose = () => {
