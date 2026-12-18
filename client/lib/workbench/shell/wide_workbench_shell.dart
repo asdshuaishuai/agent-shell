@@ -219,8 +219,9 @@ class WideWorkbenchShell extends StatelessWidget {
                         onSelectAgent: _pickAgent,
                         onNewTask: () {
                           final target = w.newTaskAgent;
-                          if (target != null)
+                          if (target != null) {
                             unawaited(actions.newTask(target));
+                          }
                         },
                       )
                     : WorkbenchSidebar(
@@ -666,7 +667,7 @@ class WideWorkbenchShell extends StatelessWidget {
               focusedId: controller.focusedSubagentId,
               focusRevision: controller.focusRevision,
             ),
-            _ => PlanPane(plan: snapshot.plan),
+            _ => PlanPane(plan: snapshot.plan, plans: controller.planItems),
           },
         );
       },

@@ -10,7 +10,10 @@ import '../a2ui/agent_catalog.dart';
 import '../l10n/app_strings.dart';
 import '../models/mini_app.dart';
 import '../models/workspace_selection.dart';
+import '../services/acp_domain_events.dart';
+import '../services/acp_domain_mapper.dart';
 import '../services/acp_session.dart';
+import '../services/acp_session_factory.dart';
 import '../services/agent_settings_store.dart';
 import '../services/agent_workspaces.dart';
 import '../services/bridge_agents.dart';
@@ -83,7 +86,10 @@ class TaskController extends ChangeNotifier {
   final ValueNotifier<int> workspaceChanges = ValueNotifier(0);
 
   final Set<String> _pendingApprovalIds = {};
-  final List<({bool thought, String text})> _pendingChunks = [];
+  final List<
+    ({bool thought, String text, String? messageId, AcpDomainMessageRole role})
+  >
+  _pendingChunks = [];
   int _pendingTextChars = 0;
   final Map<String, ({AcpDiff diff, WorkspaceFileChange change})>
   _workspaceFileCache = {};
@@ -132,6 +138,13 @@ class TaskController extends ChangeNotifier {
   bool _slowStart = false;
   bool _busy = false;
   bool _streaming = false;
+  AcpDomainSessionState _sessionState = AcpDomainSessionState.idle;
+  String? _stopReason;
+  String? _activePromptKey;
+  String? _acceptedMessageId;
+  bool _cancelRequested = false;
+  int _promptSeq = 0;
+  List<Map<String, dynamic>>? _backgroundWork;
   bool _opening = false;
   bool _textFlushScheduled = false;
   bool _suspended = false;
@@ -142,6 +155,13 @@ class TaskController extends ChangeNotifier {
 
   /// The transcript, oldest first. Read only: it changes through events.
   List<ChatItem> get items => _items;
+
+  /// Every plan currently announced, oldest first. ACP v1 has one implicit
+  /// plan; v2 may keep several identified plans side by side.
+  List<ChatItem> get planItems => [
+    for (final item in _items)
+      if (item.kind == ChatItemKind.plan) item,
+  ];
 
   AgentSession? get session => _session;
 
@@ -177,7 +197,15 @@ class TaskController extends ChangeNotifier {
 
   bool get streaming => _streaming;
 
-  bool get canSend => _session != null && !_busy && !_closed;
+  AcpDomainSessionState get sessionState => _sessionState;
+  String? get stopReason => _stopReason;
+  String? get activePromptKey => _activePromptKey;
+  String? get acceptedMessageId => _acceptedMessageId;
+  bool get cancelRequested => _cancelRequested;
+  List<Map<String, dynamic>>? get backgroundWork => _backgroundWork;
+
+  bool get canSend =>
+      _session != null && !_busy && !_closed && !_loadingHistory;
 
   /// No session although the task has one: it gave way to another task of the
   /// same agent (see [TaskRegistry]). The conversation stays as it was.
@@ -186,7 +214,11 @@ class TaskController extends ChangeNotifier {
   /// Whether [suspend] may take the session: a task that is running a turn
   /// or waiting for the user keeps it.
   bool get canSuspend =>
-      _session != null && !_busy && !_connecting && _pendingApprovalIds.isEmpty;
+      _session != null &&
+      !_busy &&
+      !_connecting &&
+      !_loadingHistory &&
+      _pendingApprovalIds.isEmpty;
 
   /// Requests that wait for the user, by id.
   Set<String> get pendingApprovals => _pendingApprovalIds;
@@ -284,6 +316,7 @@ class TaskController extends ChangeNotifier {
   /// no longer what the user should see.
   void resetConnection() {
     if (_closed) return;
+    _resetTurnState(clearPrompt: true);
     _connecting = true;
     _loadingHistory = false;
     _slowStart = false;
@@ -326,10 +359,12 @@ class TaskController extends ChangeNotifier {
         } else if (isStep) {
           session = await StepSession.connect(app, target: target);
         } else {
-          session = await AcpSession.connect(
+          session = await connectAcpSessionAuto(
             app,
             target: target,
             preferLocal: true,
+            replayHistory: replayHistory,
+            debugStreamFactory: AcpSession.debugTransportFactory,
           );
         }
       } finally {
@@ -349,11 +384,15 @@ class TaskController extends ChangeNotifier {
       notifyListeners();
       _adoptSessionId(session.sessionId);
       _subscription = session.events.listen(_onEvent);
-      final early = switch (session) {
-        final StepSession step => step.takeEarlyEvents(),
-        final AcpSession acp => acp.takeEarlyEvents(),
-        _ => const <AcpEvent>[],
-      };
+      final replayingV2 =
+          replayHistory &&
+          selection?.sessionId != null &&
+          session.protocolVersion == 2;
+      if (replayingV2) {
+        _loadingHistory = true;
+        notifyListeners();
+      }
+      final early = session.takeEarlyEvents();
       // Settings, connection state and resumed history can all arrive while
       // the session is still opening, before this controller subscribes.
       for (final event in early) {
@@ -433,9 +472,9 @@ class TaskController extends ChangeNotifier {
       _turnCachedRead = 0;
       _turnCachedWrite = 0;
       _turnThought = 0;
-      _busy = false;
-      _streaming = false;
+      _resetTurnState(clearPrompt: true);
       _pendingApprovalIds.clear();
+      _backgroundWork = null;
       _error = null;
       _suspended = false;
       _workspaceFileCache.clear();
@@ -460,8 +499,7 @@ class TaskController extends ChangeNotifier {
     _adoptSessionId(_session?.sessionId);
     await _disposeSession();
     _suspended = true;
-    _busy = false;
-    _streaming = false;
+    _resetTurnState(clearPrompt: true);
     _connecting = false;
     _slowStart = false;
     _error = null;
@@ -527,6 +565,8 @@ class TaskController extends ChangeNotifier {
     _items.clear();
     _transcriptChars = 0;
     _omittedItems = 0;
+    _resetTurnState(clearPrompt: true);
+    _backgroundWork = null;
     _workspaceFileCache.clear();
     _invalidateWorkspace();
     notifyListeners();
@@ -553,22 +593,29 @@ class TaskController extends ChangeNotifier {
     text = text.trim();
     if (text.isEmpty || session == null || _busy || _closed) return;
     _adoptSessionId(session.sessionId);
+    final key =
+        'agent-shell-${DateTime.now().microsecondsSinceEpoch}-${_promptSeq++}';
 
     unawaited(Haptics.tap());
     _changed(() {
       _items.add(ChatItem.user(text));
       _busy = true;
       _streaming = false;
+      _sessionState = AcpDomainSessionState.running;
+      _stopReason = null;
+      _activePromptKey = key;
+      _acceptedMessageId = null;
+      _cancelRequested = false;
     });
     _scrollToBottom(force: true);
 
     try {
-      await session.sendPrompt(text);
+      await session.sendPromptWithIdempotency(text, key);
     } on Object catch (error) {
       if (_closed || !identical(_session, session)) return;
+      _resetTurnState(stopReason: 'send_failed');
       _changed(() {
         _items.add(ChatItem.error(_sendErrorText(error)));
-        _busy = false;
       });
     }
   }
@@ -585,8 +632,18 @@ class TaskController extends ChangeNotifier {
 
   /// Asks the agent to stop what it is doing.
   Future<void> stop() async {
+    final session = _session;
+    if (session == null || !_busy || _closed) return;
+    _cancelRequested = true;
+    notifyListeners();
     unawaited(Haptics.warn());
-    await _session?.cancel();
+    try {
+      await session.cancel();
+    } on Object {
+      _cancelRequested = false;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   /// Answers a request in [item] with [option].
@@ -778,6 +835,637 @@ class TaskController extends ChangeNotifier {
 
   void _onEvent(AcpEvent event) {
     if (_closed) return;
+    _onDomainEvent(mapAcpDomainEvent(event));
+  }
+
+  void _onDomainEvent(AcpDomainEvent event) {
+    if (_closed) return;
+    if (event is AcpDomainMessageChunk) {
+      _onDomainMessageChunk(event);
+      return;
+    }
+    if (event is AcpDomainMessageUpsert) {
+      _onDomainMessageUpsert(event);
+      return;
+    }
+    if (event is AcpDomainStateUpdate) {
+      _onDomainStateUpdate(event);
+      return;
+    }
+    if (event is AcpDomainToolCallUpdate) {
+      if (event.sessionId == null) {
+        _onLegacyEvent(_legacyToolCall(event));
+      } else {
+        _onDomainToolCallUpdate(event);
+      }
+      return;
+    }
+    if (event is AcpDomainToolContentChunk) {
+      _onDomainToolContentChunk(event);
+      return;
+    }
+    if (event is AcpDomainTerminalUpdate) {
+      _onDomainTerminalUpdate(event);
+      return;
+    }
+    if (event is AcpDomainTerminalOutputChunk) {
+      _onDomainTerminalOutputChunk(event);
+      return;
+    }
+    if (event is AcpDomainPlanUpdate) {
+      if (event.planId == null) {
+        _onLegacyEvent(AcpPlan(event.entries ?? const []));
+      } else {
+        _onDomainPlanUpdate(event);
+      }
+      return;
+    }
+    if (event is AcpDomainPlanRemoved) {
+      _onDomainPlanRemoved(event);
+      return;
+    }
+    if (event is AcpDomainSessionInfoUpdate) {
+      _onDomainSessionInfoUpdate(event);
+      return;
+    }
+    if (event is AcpDomainSubagentUpdate) {
+      _onDomainSubagentUpdate(event);
+      return;
+    }
+    if (event is AcpDomainPermissionRequest) {
+      if (event.sessionId == null) {
+        _onLegacyEvent(
+          AcpPermissionRequest(
+            id: event.id,
+            toolName: event.title,
+            options: event.options,
+          ),
+        );
+      } else {
+        _pendingApprovalIds.add(event.id);
+        _changed(() {
+          _items.add(ChatItem.domainPermission(event));
+          _streaming = false;
+        });
+        _approvalsChanged();
+        _finishDomainEvent();
+      }
+      return;
+    }
+    if (event is AcpDomainPermissionClosed) {
+      _onLegacyEvent(AcpPermissionClosed(event.id));
+      return;
+    }
+    if (event is AcpDomainReplayComplete) {
+      final sessionId = _session?.sessionId;
+      if (sessionId != null && event.sessionId != sessionId) return;
+      _flushPendingText();
+      _changed(() => _loadingHistory = false);
+      return;
+    }
+    if (event is AcpDomainPromptAccepted) {
+      _changed(() {
+        _acceptedMessageId = event.messageId;
+        if (event.messageId != null) {
+          for (final item in _items.reversed) {
+            if (item.kind == ChatItemKind.user && item.messageId == null) {
+              item.messageId = event.messageId;
+              item.touch();
+              break;
+            }
+          }
+        }
+      });
+      return;
+    }
+    if (event is AcpDomainConnected) {
+      _onLegacyEvent(AcpConnected(event.sessionId));
+      return;
+    }
+    if (event is AcpDomainDisconnected) {
+      _resetTurnState(stopReason: 'disconnected');
+      _onLegacyEvent(const AcpDisconnected());
+      return;
+    }
+    if (event is AcpDomainFailure) {
+      _resetTurnState(stopReason: 'failure');
+      _onLegacyEvent(AcpFailure(event.message));
+      return;
+    }
+    if (event is AcpDomainSettings) {
+      _onLegacyEvent(event.settings);
+      return;
+    }
+    if (event is AcpDomainUsage) {
+      _onLegacyEvent(AcpUsage(used: event.used, size: event.size));
+      return;
+    }
+    if (event is AcpDomainTurnUsage) {
+      _onLegacyEvent(
+        AcpTurnUsage(
+          inputTokens: event.inputTokens,
+          outputTokens: event.outputTokens,
+          totalTokens: event.totalTokens,
+          cachedReadTokens: event.cachedReadTokens,
+          cachedWriteTokens: event.cachedWriteTokens,
+          thoughtTokens: event.thoughtTokens,
+        ),
+      );
+      return;
+    }
+    if (event is AcpDomainA2ui) {
+      _onLegacyEvent(AcpA2ui(event.messages));
+      return;
+    }
+    if (event is AcpDomainNotice) {
+      _onLegacyEvent(AcpNotice(event.message));
+      return;
+    }
+    // Terminal rendering, child-session UI and future ACP updates are handled
+    // by the v2 UI work. They must not disturb the parent turn state here.
+  }
+
+  void _onDomainMessageChunk(AcpDomainMessageChunk event) {
+    final content = event.content;
+    final text = content['type'] == 'text' && content['text'] is String
+        ? content['text'] as String
+        : null;
+    if (event.messageId == null) {
+      if (event.role == AcpDomainMessageRole.session && text != null) {
+        _onLegacyEvent(AcpNotice(text));
+        return;
+      }
+      if (event.role == AcpDomainMessageRole.user && text != null) {
+        _onLegacyEvent(AcpUserText(text));
+        return;
+      }
+      if (text != null) {
+        _queueText(
+          text,
+          thought: event.role == AcpDomainMessageRole.thought,
+          role: event.role,
+        );
+        return;
+      }
+      final image = acpImageFromContent(content);
+      if (image != null) {
+        _onLegacyEvent(image);
+        return;
+      }
+      final resource = acpResourceFromContent(content);
+      if (resource != null) {
+        _onLegacyEvent(resource);
+        return;
+      }
+      return;
+    }
+
+    if (text != null) {
+      _queueText(
+        text,
+        thought: event.role == AcpDomainMessageRole.thought,
+        messageId: event.messageId,
+        role: event.role,
+      );
+      return;
+    }
+    _flushPendingText();
+    _changed(() {
+      final item = _ensureMessageItem(event.messageId!, event.role);
+      _appendMessageContent(item, content);
+      item.touch();
+      _streaming = event.role == AcpDomainMessageRole.agent;
+    });
+    _finishDomainEvent();
+  }
+
+  void _onDomainMessageUpsert(AcpDomainMessageUpsert event) {
+    _flushPendingText();
+    final messageId = event.messageId;
+    if (messageId == null) {
+      if (event.contentProvided) {
+        for (final block in event.content) {
+          _onDomainMessageChunk(
+            AcpDomainMessageChunk(
+              role: event.role,
+              content: block,
+              meta: event.meta,
+            ),
+          );
+        }
+      }
+      return;
+    }
+    _changed(() {
+      final item = _ensureMessageItem(messageId, event.role);
+      if (event.contentProvided) {
+        item.messageContent = List<Map<String, dynamic>>.of(event.content);
+        item.text = _messageText(event.content);
+      }
+      item.touch();
+      _streaming = event.role == AcpDomainMessageRole.agent;
+    });
+    _finishDomainEvent();
+  }
+
+  ChatItem _ensureMessageItem(String messageId, AcpDomainMessageRole role) {
+    final index = _items.indexWhere((item) => item.messageId == messageId);
+    if (index >= 0) return _items[index];
+    final item = ChatItem(
+      kind: _chatKindForRole(role),
+      messageId: messageId,
+      messageContent: [],
+    );
+    _items.add(item);
+    return item;
+  }
+
+  ChatItemKind _chatKindForRole(AcpDomainMessageRole role) => switch (role) {
+    AcpDomainMessageRole.user => ChatItemKind.user,
+    AcpDomainMessageRole.agent => ChatItemKind.agent,
+    AcpDomainMessageRole.thought => ChatItemKind.thought,
+    AcpDomainMessageRole.session => ChatItemKind.system,
+  };
+
+  void _appendMessageContent(ChatItem item, Map<String, dynamic> content) {
+    final blocks = item.messageContent ??= [];
+    blocks.add(content);
+    if (content['type'] == 'text' && content['text'] is String) {
+      item.text += content['text'] as String;
+    }
+  }
+
+  String _messageText(List<Map<String, dynamic>> content) => [
+    for (final block in content)
+      if (block['type'] == 'text' && block['text'] is String)
+        block['text'] as String,
+  ].join();
+
+  void _onDomainStateUpdate(AcpDomainStateUpdate event) {
+    final sessionId = _session?.sessionId;
+    if (event.sessionId != null &&
+        sessionId != null &&
+        event.sessionId != sessionId) {
+      return;
+    }
+    if (event.state == AcpDomainSessionState.idle &&
+        _sessionState == AcpDomainSessionState.idle &&
+        !_busy &&
+        event.stopReason == null &&
+        event.background == null) {
+      return;
+    }
+    final hadApprovals = _pendingApprovalIds.isNotEmpty;
+    final wasActive = _busy;
+    _changed(() {
+      if (event.background != null) {
+        _backgroundWork = event.background;
+        _upsertBackgroundWork(event.background!);
+      }
+      switch (event.state) {
+        case AcpDomainSessionState.running:
+          _sessionState = AcpDomainSessionState.running;
+          _busy = true;
+          _stopReason = null;
+        case AcpDomainSessionState.requiresAction:
+          _sessionState = AcpDomainSessionState.requiresAction;
+          _busy = true;
+        case AcpDomainSessionState.idle:
+          _sessionState = AcpDomainSessionState.idle;
+          _stopReason = event.stopReason ?? _stopReason;
+          _busy = false;
+          _streaming = false;
+          _cancelRequested = false;
+          _closePermissions();
+        case AcpDomainSessionState.unknown:
+          _sessionState = AcpDomainSessionState.unknown;
+      }
+    });
+    if (event.state == AcpDomainSessionState.idle &&
+        (wasActive || hadApprovals)) {
+      _approvalsChanged();
+    }
+    _finishDomainEvent();
+  }
+
+  AcpToolCall _legacyToolCall(AcpDomainToolCallUpdate event) {
+    final fields = _toolFields(event.content);
+    return AcpToolCall(
+      toolCallId: event.toolCallId,
+      title: event.title ?? '',
+      status: event.status ?? '',
+      kind: event.kind,
+      rawInput: event.rawInput,
+      rawOutput: event.rawOutput,
+      diffs: [
+        for (final diff in event.diffs)
+          if (diff.path != null && diff.newText != null)
+            AcpDiff(
+              path: diff.path!,
+              oldText: diff.oldText,
+              newText: diff.newText!,
+            ),
+      ],
+      texts: fields.texts,
+      images: fields.images,
+      resources: fields.resources,
+      partial: event.partial,
+      contentProvided: event.contentProvided,
+    );
+  }
+
+  void _onDomainToolCallUpdate(AcpDomainToolCallUpdate event) {
+    _flushPendingText();
+    _invalidateWorkspace();
+    _subagents.apply(_legacyToolCall(event));
+    final fields = _toolFields(event.content);
+    _changed(() {
+      final index = _items.indexWhere(
+        (item) =>
+            item.kind == ChatItemKind.tool && item.toolId == event.toolCallId,
+      );
+      if (index < 0) {
+        _items.add(
+          ChatItem(
+            kind: ChatItemKind.tool,
+            toolId: event.toolCallId,
+            title: event.title,
+            status: event.status ?? 'pending',
+            toolKind: event.kind ?? 'other',
+            rawInput: event.rawInput,
+            rawOutput: event.rawOutput,
+            diffs: fields.diffs,
+            toolTexts: fields.texts,
+            images: fields.images,
+            resources: fields.resources,
+            structuredDiffs: event.diffs,
+            toolContent: event.content,
+          ),
+        );
+      } else {
+        final item = _items[index];
+        final raw = event.raw;
+        if (raw == null || raw.containsKey('title')) item.title = event.title;
+        if (raw == null || raw.containsKey('status')) {
+          item.status = event.status ?? 'pending';
+        }
+        if (raw == null || raw.containsKey('kind')) {
+          item.toolKind = event.kind ?? 'other';
+        }
+        if (raw == null || raw.containsKey('rawInput')) {
+          item.rawInput = event.rawInput;
+        }
+        if (raw == null || raw.containsKey('rawOutput')) {
+          item.rawOutput = event.rawOutput;
+        }
+        if (event.contentProvided) {
+          item.diffs = fields.diffs;
+          item.toolTexts = fields.texts;
+          item.images = fields.images;
+          item.resources = fields.resources;
+          item.structuredDiffs = event.diffs;
+          item.toolContent = event.content;
+        }
+        item.touch();
+      }
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  void _onDomainToolContentChunk(AcpDomainToolContentChunk event) {
+    _flushPendingText();
+    _invalidateWorkspace();
+    _changed(() {
+      final index = _items.indexWhere(
+        (item) =>
+            item.kind == ChatItemKind.tool && item.toolId == event.toolCallId,
+      );
+      final item = index >= 0
+          ? _items[index]
+          : ChatItem(kind: ChatItemKind.tool, toolId: event.toolCallId);
+      if (index < 0) _items.add(item);
+      final fields = _toolFields([event.content]);
+      item.diffs = [...item.diffs, ...fields.diffs];
+      item.toolTexts = [...item.toolTexts, ...fields.texts];
+      item.images = [...item.images, ...fields.images];
+      item.resources = [...item.resources, ...fields.resources];
+      item.structuredDiffs = [
+        ...item.structuredDiffs,
+        ...fields.structuredDiffs,
+      ];
+      item.toolContent = [...?item.toolContent, event.content];
+      item.touch();
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  ({
+    List<AcpDiff> diffs,
+    List<String> texts,
+    List<AcpImage> images,
+    List<AcpResource> resources,
+    List<AcpDomainDiff> structuredDiffs,
+  })
+  _toolFields(List<Map<String, dynamic>>? content) {
+    final diffs = <AcpDiff>[];
+    final texts = <String>[];
+    final images = <AcpImage>[];
+    final resources = <AcpResource>[];
+    final structuredDiffs = <AcpDomainDiff>[];
+    for (final block in content ?? const <Map<String, dynamic>>[]) {
+      if (block['type'] == 'diff') {
+        final diff = acpDomainDiffFromMap(block);
+        structuredDiffs.add(diff);
+        if (diff.path != null && diff.newText != null) {
+          diffs.add(
+            AcpDiff(
+              path: diff.path!,
+              oldText: diff.oldText,
+              newText: diff.newText!,
+            ),
+          );
+        }
+        continue;
+      }
+      final nested = block['type'] == 'content' ? block['content'] : block;
+      if (nested is! Map) continue;
+      if (nested['type'] == 'text' && nested['text'] is String) {
+        texts.add(nested['text'] as String);
+      } else if (nested['type'] == 'image') {
+        final image = acpImageFromContent(Map<String, dynamic>.from(nested));
+        if (image != null) images.add(image);
+      } else if (nested['type'] == 'resource_link') {
+        final resource = acpResourceFromContent(
+          Map<String, dynamic>.from(nested),
+        );
+        if (resource != null) resources.add(resource);
+      }
+    }
+    return (
+      diffs: diffs,
+      texts: texts,
+      images: images,
+      resources: resources,
+      structuredDiffs: structuredDiffs,
+    );
+  }
+
+  void _onDomainPlanUpdate(AcpDomainPlanUpdate event) {
+    _flushPendingText();
+    _invalidateWorkspace();
+    _changed(() {
+      final index = _items.indexWhere(
+        (item) => item.kind == ChatItemKind.plan && item.planId == event.planId,
+      );
+      if (index >= 0) {
+        final item = _items[index];
+        item.plan = event.entries ?? const [];
+        item.text = event.markdown ?? '';
+        item.touch();
+      } else {
+        _items.add(
+          ChatItem(
+            kind: ChatItemKind.plan,
+            planId: event.planId,
+            plan: event.entries ?? const [],
+            text: event.markdown ?? '',
+          ),
+        );
+      }
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  void _onDomainPlanRemoved(AcpDomainPlanRemoved event) {
+    _invalidateWorkspace();
+    _changed(() {
+      _items.removeWhere(
+        (item) => item.kind == ChatItemKind.plan && item.planId == event.planId,
+      );
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  void _onDomainTerminalUpdate(AcpDomainTerminalUpdate event) {
+    _flushPendingText();
+    _changed(() {
+      final index = _items.indexWhere(
+        (item) =>
+            item.kind == ChatItemKind.terminal &&
+            item.terminalId == event.terminalId,
+      );
+      final item = index >= 0
+          ? _items[index]
+          : ChatItem.terminal(event.terminalId);
+      if (index < 0) _items.add(item);
+      if (event.raw.containsKey('command')) {
+        item.terminalCommand = event.command;
+      }
+      if (event.raw.containsKey('cwd')) item.terminalCwd = event.cwd;
+      if (event.outputProvided) {
+        item.terminalOutput = event.output == null
+            ? null
+            : List.of(event.output!);
+      }
+      if (event.exitStatusProvided) {
+        item.terminalExitStatus = event.exitStatus;
+      }
+      if (event.raw.containsKey('size')) item.terminalSize = event.size;
+      if (event.raw.containsKey('capabilities')) {
+        item.terminalCapabilities = event.capabilities;
+      }
+      if (event.raw.containsKey('_meta')) {
+        item.terminalMeta = event.meta == null
+            ? null
+            : {...?item.terminalMeta, ...event.meta!};
+      }
+      item.touch();
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  void _onDomainTerminalOutputChunk(AcpDomainTerminalOutputChunk event) {
+    _flushPendingText();
+    _changed(() {
+      final index = _items.indexWhere(
+        (item) =>
+            item.kind == ChatItemKind.terminal &&
+            item.terminalId == event.terminalId,
+      );
+      final item = index >= 0
+          ? _items[index]
+          : ChatItem.terminal(event.terminalId);
+      if (index < 0) _items.add(item);
+      item.terminalOutput = [...?item.terminalOutput, ...event.data];
+      item.touch();
+      _streaming = false;
+    });
+    _finishDomainEvent();
+  }
+
+  void _upsertBackgroundWork(List<Map<String, dynamic>> background) {
+    final index = _items.indexWhere(
+      (item) => item.kind == ChatItemKind.background,
+    );
+    if (background.isEmpty) {
+      if (index >= 0) _items.removeAt(index);
+      return;
+    }
+    if (index >= 0) {
+      final item = _items[index];
+      item.background = List.of(background);
+      item.touch();
+    } else {
+      _items.add(ChatItem.background(background));
+    }
+  }
+
+  void _onDomainSessionInfoUpdate(AcpDomainSessionInfoUpdate event) {
+    final sessionId = _session?.sessionId;
+    if (sessionId != null && event.sessionId != sessionId) return;
+    final selection = _selection;
+    if (selection == null || !event.raw.containsKey('title')) return;
+    _changed(() {
+      _selection = WorkspaceSelection(
+        cwd: selection.cwd,
+        workspaceName: selection.workspaceName,
+        sessionId: selection.sessionId,
+        taskTitle: event.title,
+      );
+    });
+  }
+
+  void _onDomainSubagentUpdate(AcpDomainSubagentUpdate event) {
+    if (event.parentSessionId != _session?.sessionId) return;
+    _subagents.applySession(event);
+    _invalidateWorkspace();
+    _changed(() {});
+  }
+
+  void _resetTurnState({String? stopReason, bool clearPrompt = false}) {
+    _busy = false;
+    _streaming = false;
+    _sessionState = AcpDomainSessionState.idle;
+    _stopReason = stopReason;
+    _cancelRequested = false;
+    _closePermissions();
+    if (clearPrompt) {
+      _activePromptKey = null;
+      _acceptedMessageId = null;
+    }
+  }
+
+  void _finishDomainEvent() {
+    _trimTranscript();
+    _scrollToBottom();
+  }
+
+  void _onLegacyEvent(AcpEvent event) {
     if (event is AcpTextChunk) {
       _queueText(event.text, thought: false);
       return;
@@ -1043,9 +1731,19 @@ class TaskController extends ChangeNotifier {
   /// Streams arrive as many small deltas. Appending and rebuilding per token
   /// makes a long response O(n^2) and drops frames; coalesce into one build
   /// per animation frame-ish window instead.
-  void _queueText(String text, {required bool thought}) {
+  void _queueText(
+    String text, {
+    required bool thought,
+    String? messageId,
+    AcpDomainMessageRole role = AcpDomainMessageRole.agent,
+  }) {
     if (_closed || text.isEmpty) return;
-    _pendingChunks.add((thought: thought, text: text));
+    _pendingChunks.add((
+      thought: thought,
+      text: text,
+      messageId: messageId,
+      role: thought ? AcpDomainMessageRole.thought : role,
+    ));
     _pendingTextChars += text.length;
     if (_textFlushScheduled) return;
     _textFlushScheduled = true;
@@ -1062,11 +1760,19 @@ class TaskController extends ChangeNotifier {
     }
     _textFlushScheduled = false;
     if (_closed || _pendingChunks.isEmpty) return;
-    final chunks = List<({bool thought, String text})>.of(_pendingChunks);
+    final chunks = List.of(_pendingChunks);
     _pendingChunks.clear();
     _pendingTextChars = 0;
     _changed(() {
       for (final chunk in chunks) {
+        if (chunk.messageId != null) {
+          final item = _ensureMessageItem(chunk.messageId!, chunk.role);
+          _appendMessageContent(item, {'type': 'text', 'text': chunk.text});
+          item.touch();
+          _transcriptChars += chunk.text.length;
+          _streaming = chunk.role == AcpDomainMessageRole.agent;
+          continue;
+        }
         if (chunk.thought) {
           if (_items.isNotEmpty && _items.last.kind == ChatItemKind.thought) {
             _items.last.text += chunk.text;
@@ -1171,6 +1877,13 @@ class TaskController extends ChangeNotifier {
     _pendingChunks.clear();
     _pendingApprovalIds.clear();
     _approvalsChanged();
+    try {
+      await _session?.closeSession();
+    } on Object {
+      // The transport is still disposed below when the remote session is
+      // already gone or the agent does not implement session/close.
+    }
+    _resetTurnState(clearPrompt: true);
     final closing = _disposeSession();
     _surfaceCreatedSub?.unsubscribe();
     _surfaceDeletedSub?.unsubscribe();

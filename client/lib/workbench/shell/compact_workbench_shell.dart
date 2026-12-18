@@ -398,7 +398,7 @@ class _CompactWorkbenchShellState extends State<CompactWorkbenchShell> {
               focusedId: controller.focusedSubagentId,
               focusRevision: controller.focusRevision,
             ),
-            _plan => PlanPane(plan: plan),
+            _plan => PlanPane(plan: plan, plans: controller.planItems),
             _files => FilesPane(
               files: _workbench.files,
               folder: _workbench.folderOf(task),

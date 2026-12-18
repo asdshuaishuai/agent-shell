@@ -246,6 +246,16 @@ class SubagentDetailView extends StatelessWidget {
               _MetaChip(icon: Icons.memory_rounded, label: subagent.model!),
             if (subagent.kind != null)
               _MetaChip(icon: Icons.category_outlined, label: subagent.kind!),
+            if (subagent.sessionId != null)
+              _MetaChip(
+                icon: Icons.account_tree_outlined,
+                label: '${s.t('acp.childSession')}: ${subagent.sessionId}',
+              ),
+            if (subagent.cwd != null)
+              _MetaChip(
+                icon: Icons.folder_outlined,
+                label: '${s.t('acp.workingDirectory')}: ${subagent.cwd}',
+              ),
           ],
         ),
         if (subagent.prompt != null) ...[

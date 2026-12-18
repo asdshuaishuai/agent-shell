@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_acp_agent.dart';
+import 'support/fake_acp_v2_agent.dart';
 import 'support/fake_agent_session.dart';
 import 'support/fake_step_socket.dart';
 
@@ -150,8 +151,13 @@ void main() {
   });
 
   test('ACP history replayed while opening reaches the transcript', () async {
-    late FakeAcpAgent fakeAgent;
+    final (probe, probeStream) = FakeAcpV2Agent.pair();
+    probe.negotiatedVersion = 1;
+    FakeAcpAgent? fakeAgent;
+    var opens = 0;
     AcpSession.debugStreamFactory = (spec, target) {
+      opens++;
+      if (opens == 1) return probeStream;
       final (made, stream) = FakeAcpAgent.pair();
       made.beforeNewSessionReply = () async {
         await made.connection.sessionUpdate(
@@ -174,7 +180,10 @@ void main() {
       fakeAgent = made;
       return stream;
     };
-    addTearDown(() => fakeAgent.close());
+    addTearDown(() async {
+      await probe.close();
+      await fakeAgent?.close();
+    });
     use(TaskController(app: agent()));
 
     await task.connect(
@@ -193,6 +202,7 @@ void main() {
       task.items.where((item) => item.kind == ChatItemKind.agent).single.text,
       'old reply',
     );
+    expect(opens, 2);
   });
 
   test('streamed text does not invalidate workspace panels', () async {

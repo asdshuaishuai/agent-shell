@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:a2ui_core/a2ui_core.dart' show BasicCatalog;
 import 'package:acp_dart/acp_dart.dart';
@@ -10,14 +9,14 @@ import '../a2ui/agent_catalog.dart';
 import '../l10n/app_strings.dart';
 
 import '../models/mini_app.dart';
-import 'bridge_agents.dart';
-import 'bridge_credentials.dart';
-import 'local_agents.dart';
+import 'acp_transport.dart';
+import 'acp_v2_session.dart';
+import 'step_session.dart';
 import 'transport_security.dart';
 
-const _maxTransportFrameBytes = 16 * 1024 * 1024;
-
-sealed class AcpEvent {
+/// One event emitted by an Agent session. Protocol adapters may add their own
+/// event types; the workbench consumes the shared subset it understands.
+abstract class AcpEvent {
   const AcpEvent();
 }
 
@@ -406,6 +405,65 @@ abstract class AgentSession {
   Future<void> dispose();
 }
 
+/// Optional ACP v2 prompt semantics. V1 and Step sessions keep the simpler
+/// [AgentSession.sendPrompt] surface.
+abstract interface class AcpIdempotentPromptSession {
+  Future<void> sendPromptWithKey(String text, String idempotencyKey);
+}
+
+/// Optional remote-session close supported by ACP v2.
+abstract interface class AcpCloseableSession {
+  Future<void> closeRemoteSession();
+}
+
+/// Optional negotiated-version marker used by the workbench and test fakes.
+abstract interface class AcpV2ProtocolSession {
+  int get acpMajorVersion;
+}
+
+/// Optional capabilities exposed by ACP adapters without making every fake or
+/// Step session implement ACP-specific details.
+extension AgentSessionProtocol on AgentSession {
+  /// The negotiated ACP major version. StepCode and older sessions use v1.
+  int get protocolVersion {
+    final session = this;
+    return session is AcpV2ProtocolSession
+        ? (session as AcpV2ProtocolSession).acpMajorVersion
+        : 1;
+  }
+
+  /// Events raised while the session was opening. The first subscriber takes
+  /// them in order; sessions without early events return an empty list.
+  List<AcpEvent> takeEarlyEvents() => switch (this) {
+    AcpSession() => (this as AcpSession).takeEarlyEvents(),
+    AcpV2Session() => (this as AcpV2Session).takeEarlyEvents(),
+    StepSession() => (this as StepSession).takeEarlyEvents(),
+    _ => const [],
+  };
+
+  /// V2 uses the key to make a retried prompt the same turn. V1 and Step have
+  /// no such field and keep their existing request shape.
+  Future<void> sendPromptWithIdempotency(String text, String key) {
+    final session = this;
+    if (session is AcpIdempotentPromptSession) {
+      return (session as AcpIdempotentPromptSession).sendPromptWithKey(
+        text,
+        key,
+      );
+    }
+    return session.sendPrompt(text);
+  }
+
+  /// Closes the remote ACP session when the protocol supports it. V1 and Step
+  /// keep their existing transport-disposal behavior.
+  Future<void> closeSession() async {
+    final session = this;
+    if (session is AcpCloseableSession) {
+      await (session as AcpCloseableSession).closeRemoteSession();
+    }
+  }
+}
+
 /// What a session raised before anything listened to its events.
 ///
 /// A broadcast stream drops what arrives without a listener, and StepCode
@@ -443,9 +501,8 @@ class AcpSession implements AgentSession {
   final Map<String, Completer<RequestPermissionResponse>> _pendingPermissions =
       {};
   int _permissionSeq = 0;
-  Process? _process;
-  StreamSubscription<String>? _stderrSub;
   AcpStream? _stream;
+  AcpTransportHandle? _transportHandle;
   ClientSideConnection? _connection;
   String? _sessionId;
   bool _disposed = false;
@@ -456,6 +513,10 @@ class AcpSession implements AgentSession {
   /// both ends of what the agent would say. Null in normal use.
   @visibleForTesting
   static AcpStream Function(AcpSpec spec, String? target)? debugStreamFactory;
+
+  /// Read-only access for the session factory, which owns protocol negotiation.
+  static AcpStream Function(AcpSpec spec, String? target)?
+  get debugTransportFactory => debugStreamFactory;
 
   /// What the agent said its session can be set to, as it last said.
   List<SessionConfigOption> _configOptions = const [];
@@ -470,6 +531,8 @@ class AcpSession implements AgentSession {
 
   @override
   Stream<AcpEvent> get events => _events.stream;
+
+  int get protocolVersion => 1;
 
   /// Events raised while the session was still opening, including history
   /// replayed by `session/load`. The first subscriber takes them in order.
@@ -492,40 +555,11 @@ class AcpSession implements AgentSession {
   @override
   AcpSettings? get settings => _settings;
 
-  static String? _localAgentId(AcpTransportKind kind) => switch (kind) {
-    AcpTransportKind.mcode => 'mcode',
-    AcpTransportKind.dsh => 'dsh',
-    AcpTransportKind.claude => 'claude',
-    AcpTransportKind.codex => 'codex',
-    _ => null,
-  };
-
-  /// Local agent on the same Mac: speak ACP over stdio instead of bouncing
-  /// through the bridge socket. LAN and remote targets keep the bridge path.
-  static Future<AcpSpec?> _localDirectSpec(AcpSpec spec, String? target) async {
-    if (!Platform.isMacOS) return null;
-    final id = _localAgentId(spec.transport);
-    if (id == null) return null;
-    final uri = Uri.tryParse(target ?? spec.target);
-    if (uri == null || !TransportSecurity.isLoopbackHost(uri.host)) {
-      return null;
-    }
-    // A direct local process has no bridge to rewrite `session/new` into
-    // `session/load` or `session/resume`. Keep existing sessions on the bridge
-    // path instead of silently opening a new local session.
-    final session = uri.queryParameters['session'];
-    if (session != null && session.isNotEmpty) return null;
-    return AcpSpec(
-      transport: AcpTransportKind.local,
-      target: id,
-      cwd: uri.queryParameters['cwd'] ?? spec.cwd,
-    );
-  }
-
   static Future<AcpSession> connect(
     MiniApp app, {
     String? target,
     bool preferLocal = false,
+    AcpStream Function(AcpSpec spec, String? target)? debugStreamFactory,
   }) async {
     final spec = app.acp;
     if (spec == null) {
@@ -536,12 +570,15 @@ class AcpSession implements AgentSession {
     // agent does not advertise an account model.
     final preferDsh = spec.transport == AcpTransportKind.dsh;
     if (preferLocal) {
-      final direct = await _localDirectSpec(spec, target);
+      final direct = await localDirectAcpSpec(spec, target);
       if (direct != null) {
         final events = StreamController<AcpEvent>.broadcast();
         final session = AcpSession._(events).._preferDshAccount = preferDsh;
         try {
-          await session._start(direct);
+          await session._start(
+            direct,
+            standIn: debugStreamFactory ?? AcpSession.debugStreamFactory,
+          );
           return session;
         } on Object {
           // The local CLI may be present but broken; fall back to the
@@ -553,7 +590,11 @@ class AcpSession implements AgentSession {
     final events = StreamController<AcpEvent>.broadcast();
     final session = AcpSession._(events).._preferDshAccount = preferDsh;
     try {
-      await session._start(spec, target: target);
+      await session._start(
+        spec,
+        target: target,
+        standIn: debugStreamFactory ?? AcpSession.debugStreamFactory,
+      );
       return session;
     } on Object {
       await session.dispose();
@@ -593,11 +634,29 @@ class AcpSession implements AgentSession {
     _emit(const AcpDisconnected());
   }
 
-  Future<void> _start(AcpSpec spec, {String? target}) async {
+  Future<void> _start(
+    AcpSpec spec, {
+    String? target,
+    AcpStream Function(AcpSpec spec, String? target)? standIn,
+  }) async {
     final client = _AcpClient(this);
-    final (stream, workspace) = await _transport(spec, target);
-    _stream = stream;
-    _connection = ClientSideConnection((_) => client, _watchStream(stream));
+    final transport = await openAcpTransport(
+      spec,
+      target,
+      standIn: standIn,
+      onStderr: (chunk) {
+        _lastStderr = '$_lastStderr$chunk';
+        if (_lastStderr.length > 8000) {
+          _lastStderr = _lastStderr.substring(_lastStderr.length - 8000);
+        }
+      },
+    );
+    _transportHandle = transport;
+    _stream = transport.stream;
+    _connection = ClientSideConnection(
+      (_) => client,
+      _watchStream(transport.stream),
+    );
 
     final initialized = await _connection!.initialize(
       InitializeRequest(
@@ -617,7 +676,7 @@ class AcpSession implements AgentSession {
     }
 
     final session = await _connection!.newSession(
-      NewSessionRequest(cwd: workspace, mcpServers: const []),
+      NewSessionRequest(cwd: transport.workspace, mcpServers: const []),
     );
     _sessionId = session.sessionId;
     // What the agent said first: preferring a model changes it, and says so.
@@ -626,93 +685,6 @@ class AcpSession implements AgentSession {
       await _preferDshAccountModel(session);
     }
     _emit(AcpConnected(session.sessionId));
-  }
-
-  /// The way to the agent, and the folder its session runs in.
-  Future<(AcpStream, String)> _transport(AcpSpec spec, String? target) async {
-    // A bridge token is sent as a header; the URL that reaches the socket is
-    // the one that was saved, and it holds no credential.
-    final headers = await BridgeCredentials.headersFor(
-      target ?? spec.target,
-      bridge: BridgeAgent.forTransport(spec.transport) != null,
-    );
-    final standIn = debugStreamFactory;
-    if (standIn != null) {
-      return (
-        standIn(spec, target),
-        spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path,
-      );
-    }
-    String workspace;
-    AcpStream stream;
-    switch (spec.transport) {
-      case AcpTransportKind.local:
-        final resolved = await LocalAgents.resolveLocal(
-          spec.target,
-          spec.args,
-          cwd: spec.cwd,
-        );
-        if (resolved == null) {
-          throw AcpException(
-            AppStrings.current.t(
-              'acp.errorLocalNotFound',
-              args: {'target': spec.target},
-            ),
-          );
-        }
-        final (executable, args) = resolved;
-        workspace =
-            spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path;
-        _process = await Process.start(
-          executable,
-          args,
-          workingDirectory: workspace,
-          environment: {
-            ...await LocalAgents.processEnvironment(),
-            // Prevent a dsh plugin loaded by this child from starting a
-            // second bridge on the shared port.
-            'AGENT_SHELL_BRIDGE_CHILD': '1',
-            'STEP_AGENT_SHELL_CHILD': '1',
-          },
-        );
-        _stderrSub = _process!.stderr
-            .transform(const Utf8Decoder(allowMalformed: true))
-            .listen((chunk) {
-              _lastStderr = '$_lastStderr$chunk';
-              if (_lastStderr.length > 8000) {
-                _lastStderr = _lastStderr.substring(_lastStderr.length - 8000);
-              }
-            }, onError: (_) {});
-        stream = ndJsonStream(_process!.stdout, _process!.stdin);
-      case AcpTransportKind.websocket:
-      case AcpTransportKind.zcode:
-      case AcpTransportKind.mcode:
-      case AcpTransportKind.dsh:
-      case AcpTransportKind.claude:
-      case AcpTransportKind.codex:
-        workspace =
-            spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path;
-        stream = createWebSocketStream(
-          target ?? spec.target,
-          options: WebSocketStreamOptions(
-            maxMessageBytes: _maxTransportFrameBytes,
-            headers: headers.isEmpty ? null : headers,
-          ),
-        );
-      case AcpTransportKind.http:
-        workspace =
-            spec.cwd ?? Platform.environment['HOME'] ?? Directory.current.path;
-        stream = createHttpStream(
-          spec.target,
-          options: HttpStreamOptions(
-            headers: headers,
-            maxMessageBytes: _maxTransportFrameBytes,
-          ),
-        );
-      case AcpTransportKind.step:
-        throw AcpException(AppStrings.current.t('acp.errorUnsupported'));
-    }
-    return (stream, workspace);
   }
 
   /// Takes what the agent said its session can be set to.
@@ -1065,23 +1037,9 @@ class AcpSession implements AgentSession {
       // Already closed.
     }
     _stream = null;
-    await _stderrSub?.cancel();
-    _stderrSub = null;
-    final process = _process;
-    _process = null;
-    process?.kill();
-    if (process != null) {
-      // A child that ignores SIGTERM must not outlive the mini app.
-      unawaited(
-        Future<void>.delayed(const Duration(milliseconds: 500), () {
-          try {
-            process.kill(ProcessSignal.sigkill);
-          } on Object {
-            // Already gone.
-          }
-        }),
-      );
-    }
+    final transport = _transportHandle;
+    _transportHandle = null;
+    await transport?.close();
     if (!_events.isClosed) await _events.close();
   }
 }

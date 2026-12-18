@@ -1,6 +1,7 @@
 import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
 
+import '../services/acp_domain_events.dart';
 import '../services/acp_session.dart';
 
 /// What one entry of a conversation is.
@@ -17,6 +18,8 @@ enum ChatItemKind {
   error,
   image,
   resource,
+  terminal,
+  background,
 }
 
 /// One entry of a task's transcript.
@@ -40,8 +43,23 @@ class ChatItem {
     this.resources = const [],
     this.surface,
     this.permission,
+    this.domainPermission,
     this.image,
     this.resource,
+    this.messageId,
+    this.messageContent,
+    this.planId,
+    this.structuredDiffs = const [],
+    this.toolContent,
+    this.terminalId,
+    this.terminalCommand,
+    this.terminalCwd,
+    this.terminalOutput,
+    this.terminalExitStatus,
+    this.terminalSize,
+    this.terminalCapabilities,
+    this.terminalMeta,
+    this.background = const [],
   });
 
   final ChatItemKind kind;
@@ -60,8 +78,23 @@ class ChatItem {
   List<AcpResource> resources;
   final SurfaceModel<ComponentImplementation>? surface;
   final AcpPermissionRequest? permission;
+  final AcpDomainPermissionRequest? domainPermission;
   final AcpImage? image;
   final AcpResource? resource;
+  String? messageId;
+  List<Map<String, dynamic>>? messageContent;
+  final String? planId;
+  List<AcpDomainDiff> structuredDiffs;
+  List<Map<String, dynamic>>? toolContent;
+  final String? terminalId;
+  String? terminalCommand;
+  String? terminalCwd;
+  List<int>? terminalOutput;
+  Map<String, dynamic>? terminalExitStatus;
+  Map<String, dynamic>? terminalSize;
+  Map<String, dynamic>? terminalCapabilities;
+  Map<String, dynamic>? terminalMeta;
+  List<Map<String, dynamic>> background;
   String? resolvedOption;
   bool resolvingPermission = false;
 
@@ -129,11 +162,60 @@ class ChatItem {
   factory ChatItem.permission(AcpPermissionRequest request) =>
       ChatItem(kind: ChatItemKind.permission, permission: request);
 
+  factory ChatItem.domainPermission(AcpDomainPermissionRequest request) =>
+      ChatItem(
+        kind: ChatItemKind.permission,
+        permission: AcpPermissionRequest(
+          id: request.id,
+          toolName: request.title,
+          options: request.options,
+        ),
+        domainPermission: request,
+      );
+
   factory ChatItem.image(AcpImage image) =>
       ChatItem(kind: ChatItemKind.image, image: image);
 
   factory ChatItem.resource(AcpResource resource) =>
       ChatItem(kind: ChatItemKind.resource, resource: resource);
+
+  factory ChatItem.terminal(String terminalId) =>
+      ChatItem(kind: ChatItemKind.terminal, terminalId: terminalId);
+
+  factory ChatItem.background(List<Map<String, dynamic>> background) =>
+      ChatItem(kind: ChatItemKind.background, background: background);
+}
+
+AcpImage? acpImageFromContent(Map<String, dynamic> content) {
+  if (content['type'] != 'image' ||
+      content['data'] is! String ||
+      content['mimeType'] is! String) {
+    return null;
+  }
+  return AcpImage(
+    data: content['data'] as String,
+    mimeType: content['mimeType'] as String,
+    uri: content['uri'] is String ? content['uri'] as String : null,
+  );
+}
+
+AcpResource? acpResourceFromContent(Map<String, dynamic> content) {
+  if (content['type'] != 'resource_link' ||
+      content['name'] is! String ||
+      content['uri'] is! String) {
+    return null;
+  }
+  return AcpResource(
+    name: content['name'] as String,
+    uri: content['uri'] as String,
+    mimeType: content['mimeType'] is String
+        ? content['mimeType'] as String
+        : null,
+    description: content['description'] is String
+        ? content['description'] as String
+        : null,
+    size: content['size'] is int ? content['size'] as int : null,
+  );
 }
 
 /// Text one entry holds; binary payloads and image data are not counted.
@@ -145,6 +227,12 @@ int chatItemChars(ChatItem item) {
   for (final diff in item.diffs) {
     chars += (diff.oldText?.length ?? 0) + diff.newText.length;
   }
+  for (final diff in item.structuredDiffs) {
+    chars += diff.patch?.length ?? 0;
+  }
+  chars += item.terminalCommand?.length ?? 0;
+  chars += item.terminalCwd?.length ?? 0;
+  chars += item.terminalOutput?.length ?? 0;
   if (item.rawInput case final String input) chars += input.length;
   if (item.rawOutput case final String output) chars += output.length;
   return chars;

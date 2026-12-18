@@ -1,4 +1,5 @@
 import '../models/subagent.dart';
+import 'acp_domain_events.dart';
 import 'acp_session.dart';
 
 /// Turns ACP tool calls that represent delegated work into a small,
@@ -83,6 +84,54 @@ class SubagentTracker {
     _sorted = null;
     _prune();
     return true;
+  }
+
+  /// Applies an ACP v2 child-session announcement or patch. Omitted fields
+  /// keep their stored value; explicit null clears the reported value.
+  bool applySession(AcpDomainSubagentUpdate update) {
+    final previous = _byId[update.childSessionId];
+    final raw = update.raw;
+    final state = raw.containsKey('state') ? update.state : previous?.state;
+    final title = raw.containsKey('title')
+        ? update.title ?? 'Subagent'
+        : previous?.title ?? 'Subagent';
+    _byId[update.childSessionId] = SubagentInfo(
+      id: update.childSessionId,
+      title: title,
+      status: raw.containsKey('state')
+          ? _sessionStatus(state)
+          : previous?.status ?? SubagentStatus.pending,
+      description: raw.containsKey('description')
+          ? update.description
+          : previous?.description,
+      prompt: previous?.prompt,
+      output: previous?.output,
+      model: previous?.model,
+      agentType: previous?.agentType,
+      kind: previous?.kind,
+      sessionId: update.childSessionId,
+      state: state,
+      cwd: raw.containsKey('cwd') ? update.cwd : previous?.cwd,
+      additionalDirectories: raw.containsKey('additionalDirectories')
+          ? update.additionalDirectories
+          : previous?.additionalDirectories,
+      capabilities: raw.containsKey('capabilities')
+          ? update.capabilities
+          : previous?.capabilities,
+      updatedAt: DateTime.now(),
+    );
+    _sorted = null;
+    _prune();
+    return true;
+  }
+
+  static SubagentStatus _sessionStatus(Map<String, dynamic>? state) {
+    if (state?['stopReason'] == 'error') return SubagentStatus.failed;
+    return switch (state?['state']) {
+      'running' => SubagentStatus.running,
+      'idle' => SubagentStatus.completed,
+      _ => SubagentStatus.pending,
+    };
   }
 
   void _prune() {

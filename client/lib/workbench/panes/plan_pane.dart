@@ -5,66 +5,95 @@ import '../../services/acp_session.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
 import '../../ui/design_tokens.dart';
+import '../chat_item.dart';
 import 'pane_empty.dart';
 
 /// The agent's plan as a list, with how much of it is done.
 class PlanPane extends StatelessWidget {
-  const PlanPane({super.key, required this.plan});
+  const PlanPane({super.key, required this.plan, this.plans = const []});
 
   final List<AcpPlanEntry> plan;
+  final List<ChatItem> plans;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final s = AppStrings.current;
-    final plan = this.plan;
-    if (plan.isEmpty) {
+    final plans = this.plans.isEmpty
+        ? [ChatItem(kind: ChatItemKind.plan, plan: plan)]
+        : this.plans;
+    final visible = plans
+        .where((item) => item.plan.isNotEmpty || item.text.isNotEmpty)
+        .toList(growable: false);
+    if (visible.isEmpty) {
       return PaneEmpty(
         icon: Icons.route_outlined,
         title: s.t('workspace.noPlan'),
         body: s.t('workspace.noPlanHint'),
       );
     }
-    final completed = plan.where((entry) => entry.status == 'completed').length;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+      children: [
+        for (final item in visible) ...[
+          _PlanSection(item: item),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+}
+
+class _PlanSection extends StatelessWidget {
+  const _PlanSection({required this.item});
+
+  final ChatItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = AppStrings.current;
+    final completed = item.plan
+        .where((entry) => entry.status == 'completed')
+        .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.t(
-                  'workspace.progress',
-                  args: {'done': completed, 'total': plan.length},
-                ),
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(
-                  value: completed / plan.length,
-                  minHeight: 5,
-                  backgroundColor: theme.colorScheme.outline.withValues(
-                    alpha: 0.3,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        Text(
+          item.planId == null
+              ? s.t('acp.plan')
+              : s.t('acp.planId', args: {'id': item.planId}),
+          style: theme.textTheme.labelMedium,
         ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-            itemCount: plan.length,
-            itemBuilder: (context, index) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: PlanEntryTile(entry: plan[index]),
+        if (item.plan.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            s.t(
+              'workspace.progress',
+              args: {'done': completed, 'total': item.plan.length},
+            ),
+            style: theme.textTheme.labelMedium,
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: completed / item.plan.length,
+              minHeight: 5,
+              backgroundColor: theme.colorScheme.outline.withValues(alpha: 0.3),
             ),
           ),
-        ),
+          const SizedBox(height: 8),
+        ],
+        if (item.text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText(item.text),
+          ),
+        for (final entry in item.plan)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: PlanEntryTile(entry: entry),
+          ),
       ],
     );
   }

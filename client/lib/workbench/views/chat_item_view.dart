@@ -11,6 +11,7 @@ import '../../ui/app_theme.dart';
 import '../../ui/app_widgets.dart';
 import '../../ui/design_tokens.dart';
 import '../../widgets/diff_view.dart';
+import '../../widgets/structured_diff_view.dart';
 import '../chat_item.dart';
 import '../panes/output_pane.dart';
 import '../task_controller.dart';
@@ -119,6 +120,8 @@ class _ChatItemViewState extends State<ChatItemView> {
         ChatItemKind.error => _errorCard(item),
         ChatItemKind.image => _imageCard(item),
         ChatItemKind.resource => _resourceCard(item),
+        ChatItemKind.terminal => _terminalCard(item),
+        ChatItemKind.background => _backgroundCard(item),
         ChatItemKind.a2ui => _a2uiCard(item),
         ChatItemKind.plan => const SizedBox.shrink(),
       };
@@ -136,6 +139,8 @@ class _ChatItemViewState extends State<ChatItemView> {
       ChatItemKind.error => _errorCard(item),
       ChatItemKind.image => _imageCard(item),
       ChatItemKind.resource => _resourceCard(item),
+      ChatItemKind.terminal => _terminalCard(item),
+      ChatItemKind.background => _backgroundCard(item),
     };
   }
 
@@ -163,8 +168,8 @@ class _ChatItemViewState extends State<ChatItemView> {
               color: theme.colorScheme.primary.withValues(alpha: 0.14),
             ),
           ),
-          child: SelectableText(
-            item.text,
+          child: _messageBody(
+            item,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onPrimaryContainer,
             ),
@@ -200,7 +205,7 @@ class _ChatItemViewState extends State<ChatItemView> {
               color: theme.colorScheme.outline.withValues(alpha: 0.5),
             ),
           ),
-          child: _withStreamingCaret(_markdownOf(item.text)),
+          child: _withStreamingCaret(_messageBody(item)),
         ),
       ),
     );
@@ -230,10 +235,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _markdownOf(item.text),
-              ),
+              Align(alignment: Alignment.centerLeft, child: _messageBody(item)),
             ],
           ),
         ),
@@ -295,8 +297,14 @@ class _ChatItemViewState extends State<ChatItemView> {
     final hasDetails =
         item.toolTexts.isNotEmpty ||
         visibleDiffs.isNotEmpty ||
+        item.structuredDiffs.isNotEmpty ||
         item.images.isNotEmpty ||
         item.resources.isNotEmpty ||
+        item.toolContent?.any(
+              (block) =>
+                  block['type'] == 'terminal' || block['type'] == 'session',
+            ) ==
+            true ||
         item.rawInput != null ||
         item.rawOutput != null;
 
@@ -334,7 +342,9 @@ class _ChatItemViewState extends State<ChatItemView> {
             ? Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
-                  initiallyExpanded: visibleDiffs.isNotEmpty,
+                  initiallyExpanded:
+                      visibleDiffs.isNotEmpty ||
+                      item.structuredDiffs.isNotEmpty,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 14),
                   leading: leading,
                   title: Row(
@@ -369,6 +379,18 @@ class _ChatItemViewState extends State<ChatItemView> {
                           newText: diff.newText,
                         ),
                       ),
+                    for (final diff in item.structuredDiffs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: StructuredDiffView(diff: diff),
+                      ),
+                    for (final block in item.toolContent ?? const [])
+                      if (block['type'] == 'terminal' ||
+                          block['type'] == 'session')
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _referenceTile(block),
+                        ),
                     for (final image in item.images)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -427,8 +449,8 @@ class _ChatItemViewState extends State<ChatItemView> {
           borderRadius: BorderRadius.circular(AppRadii.tile),
           border: Border.all(color: tint.withValues(alpha: 0.12)),
         ),
-        child: SelectableText(
-          item.text,
+        child: _messageBody(
+          item,
           style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
         ),
       ),
@@ -440,7 +462,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Align(
       alignment: Alignment.centerLeft,
-      child: _withStreamingCaret(_markdownOf(item.text)),
+      child: _withStreamingCaret(_messageBody(item)),
     ),
   );
 
@@ -465,7 +487,7 @@ class _ChatItemViewState extends State<ChatItemView> {
             color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
             fontStyle: FontStyle.italic,
           ),
-          child: _markdownOf(item.text),
+          child: _messageBody(item),
         ),
       ],
     );
@@ -504,6 +526,17 @@ class _ChatItemViewState extends State<ChatItemView> {
           padding: const EdgeInsets.only(bottom: 6),
           child: _resourceTile(resource),
         ),
+      for (final diff in item.structuredDiffs)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: StructuredDiffView(diff: diff),
+        ),
+      for (final block in item.toolContent ?? const [])
+        if (block['type'] == 'terminal' || block['type'] == 'session')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _referenceTile(block),
+          ),
       if (item.rawInput != null)
         JsonBlock(
           label: AppStrings.current.t('acp.input'),
@@ -547,7 +580,7 @@ class _ChatItemViewState extends State<ChatItemView> {
           ],
         ],
       ),
-      expanded: item.images.isNotEmpty,
+      expanded: item.images.isNotEmpty || item.structuredDiffs.isNotEmpty,
       children: details,
     );
   }
@@ -619,11 +652,17 @@ class _ChatItemViewState extends State<ChatItemView> {
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  AppStrings.current.t('acp.plan'),
-                  style: theme.textTheme.titleSmall,
+                Expanded(
+                  child: Text(
+                    item.planId == null
+                        ? AppStrings.current.t('acp.plan')
+                        : AppStrings.current.t(
+                            'acp.planId',
+                            args: {'id': item.planId},
+                          ),
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
-                const Spacer(),
                 StatusPill(
                   label: '$completed / $total',
                   color: theme.colorScheme.primary,
@@ -642,6 +681,11 @@ class _ChatItemViewState extends State<ChatItemView> {
               ),
             ),
             const SizedBox(height: 12),
+            if (item.plan.isEmpty && item.text.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _markdownOf(item.text),
+              ),
             for (final entry in item.plan)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -733,6 +777,7 @@ class _ChatItemViewState extends State<ChatItemView> {
     final resolved = item.resolvedOption;
     final closed = item.permissionClosed;
     final dark = theme.brightness == Brightness.dark;
+    final domain = item.domainPermission;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SurfaceCard(
@@ -786,6 +831,20 @@ class _ChatItemViewState extends State<ChatItemView> {
               ],
             ),
             if (!closed) ...[
+              if (domain?.description != null) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _markdownOf(domain!.description!),
+                ),
+              ],
+              if (domain?.subject != null) ...[
+                const SizedBox(height: 10),
+                JsonBlock(
+                  label: AppStrings.current.t('acp.permissionSubject'),
+                  value: domain!.subject,
+                ),
+              ],
               const SizedBox(height: 12),
               if (resolved != null)
                 Row(
@@ -992,6 +1051,210 @@ class _ChatItemViewState extends State<ChatItemView> {
       child: _resourceTile(resource),
     );
   }
+
+  Widget _messageBody(ChatItem item, {TextStyle? style}) {
+    final children = <Widget>[
+      if (item.text.isNotEmpty)
+        style == null
+            ? _markdownOf(item.text)
+            : SelectableText(item.text, style: style),
+      for (final block in item.messageContent ?? const [])
+        if (acpImageFromContent(block) case final image?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _imageContent(image, maxHeight: 240),
+          )
+        else if (acpResourceFromContent(block) case final resource?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _resourceTile(resource),
+          ),
+    ];
+    if (children.length == 1) return children.single;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+
+  Widget _referenceTile(Map<String, dynamic> block) {
+    final terminal = block['type'] == 'terminal';
+    final id = block[terminal ? 'terminalId' : 'sessionId'];
+    return SurfaceCard(
+      padding: const EdgeInsets.all(10),
+      child: Row(
+        children: [
+          Icon(
+            terminal ? Icons.terminal_rounded : Icons.account_tree_outlined,
+            size: 17,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${AppStrings.current.t(terminal ? 'acp.terminal' : 'acp.childSession')}: ${id ?? ''}',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _terminalCard(ChatItem item) {
+    final theme = Theme.of(context);
+    final bytes = item.terminalOutput ?? const <int>[];
+    var output = utf8.decode(bytes, allowMalformed: true);
+    final truncated = output.length > 200000;
+    if (truncated) output = output.substring(output.length - 200000);
+    final exit = item.terminalExitStatus;
+    final exited = exit != null;
+    final color = exited
+        ? (exit['exitCode'] == 0 ? AppColors.teal : theme.colorScheme.error)
+        : AppColors.cyan;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: SurfaceCard(
+        padding: EdgeInsets.zero,
+        material: true,
+        child: Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            initiallyExpanded: true,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+            leading: Icon(Icons.terminal_rounded, color: color),
+            title: Text(
+              item.terminalCommand ?? AppStrings.current.t('acp.terminal'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontFamily: 'monospace',
+              ),
+            ),
+            subtitle: item.terminalCwd == null
+                ? null
+                : Text(
+                    item.terminalCwd!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+            trailing: StatusPill(
+              label: exited
+                  ? _terminalExitLabel(exit)
+                  : AppStrings.current.t('acp.statusInProgress'),
+              color: color,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            children: [
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 360),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(AppRadii.tile),
+                ),
+                child: SingleChildScrollView(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SelectableText(
+                      output.isEmpty ? ' ' : output,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (truncated)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    AppStrings.current.t('acp.valueTruncated'),
+                    style: theme.textTheme.labelSmall,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _backgroundCard(ChatItem item) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: SurfaceCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.hourglass_top_rounded, color: AppColors.cyan),
+                const SizedBox(width: 8),
+                Text(
+                  AppStrings.current.t('acp.backgroundWork'),
+                  style: theme.textTheme.titleSmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final work in item.background)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      switch (work['type']) {
+                        'terminal' => Icons.terminal_rounded,
+                        'tool_call' => Icons.handyman_outlined,
+                        'subagent' => Icons.account_tree_outlined,
+                        _ => Icons.work_outline_rounded,
+                      },
+                      size: 16,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_backgroundTypeLabel(work['type'])}: '
+                        '${work['terminalId'] ?? work['toolCallId'] ?? work['sessionId'] ?? ''}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _terminalExitLabel(Map<String, dynamic> exit) {
+    final code = exit['exitCode'];
+    if (code != null) {
+      return AppStrings.current.t('acp.exitCode', args: {'code': '$code'});
+    }
+    final signal = exit['signal'];
+    if (signal != null) {
+      return AppStrings.current.t('acp.signal', args: {'signal': '$signal'});
+    }
+    return AppStrings.current.t('acp.statusCompleted');
+  }
+
+  String _backgroundTypeLabel(Object? type) => switch (type) {
+    'terminal' => AppStrings.current.t('acp.terminal'),
+    'tool_call' => AppStrings.current.t('acp.tool'),
+    'subagent' => AppStrings.current.t('acp.subagent'),
+    _ => AppStrings.current.t('acp.backgroundOther'),
+  };
 
   Widget _resourceTile(AcpResource resource) {
     final theme = Theme.of(context);

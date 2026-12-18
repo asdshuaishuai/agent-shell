@@ -15,6 +15,11 @@ class SubagentInfo {
     this.model,
     this.agentType,
     this.kind,
+    this.sessionId,
+    this.state,
+    this.cwd,
+    this.additionalDirectories,
+    this.capabilities,
     this.updatedAt,
   });
 
@@ -27,6 +32,11 @@ class SubagentInfo {
   final String? model;
   final String? agentType;
   final String? kind;
+  final String? sessionId;
+  final Map<String, dynamic>? state;
+  final String? cwd;
+  final List<String>? additionalDirectories;
+  final Map<String, dynamic>? capabilities;
   final DateTime? updatedAt;
 
   SubagentInfo copyWith({
@@ -38,6 +48,11 @@ class SubagentInfo {
     String? model,
     String? agentType,
     String? kind,
+    String? sessionId,
+    Map<String, dynamic>? state,
+    String? cwd,
+    List<String>? additionalDirectories,
+    Map<String, dynamic>? capabilities,
     DateTime? updatedAt,
   }) {
     return SubagentInfo(
@@ -50,6 +65,12 @@ class SubagentInfo {
       model: model ?? this.model,
       agentType: agentType ?? this.agentType,
       kind: kind ?? this.kind,
+      sessionId: sessionId ?? this.sessionId,
+      state: state ?? this.state,
+      cwd: cwd ?? this.cwd,
+      additionalDirectories:
+          additionalDirectories ?? this.additionalDirectories,
+      capabilities: capabilities ?? this.capabilities,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -57,7 +78,7 @@ class SubagentInfo {
   static SubagentStatus statusFrom(String? status) => switch (status) {
     'completed' => SubagentStatus.completed,
     'failed' || 'error' => SubagentStatus.failed,
-    'inProgress' || 'running' => SubagentStatus.running,
+    'inProgress' || 'in_progress' || 'running' => SubagentStatus.running,
     _ => SubagentStatus.pending,
   };
 }

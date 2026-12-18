@@ -27,6 +27,9 @@ class FakeAcpAgent extends Agent {
   /// What `session/new` says the session may be set to.
   NewSessionResponse opening = NewSessionResponse(sessionId: 'fake-session');
 
+  /// This typed fake models ACP v1. The raw v2 fake lives in its own file.
+  int negotiatedVersion = 1;
+
   /// Runs before the new-session reply, so a test can replay history updates
   /// while the client is still connecting.
   Future<void> Function()? beforeNewSessionReply;
@@ -53,7 +56,7 @@ class FakeAcpAgent extends Agent {
   @override
   Future<InitializeResponse> initialize(InitializeRequest params) async =>
       InitializeResponse(
-        protocolVersion: params.protocolVersion,
+        protocolVersion: negotiatedVersion,
         agentCapabilities: AgentCapabilities(),
       );
 
